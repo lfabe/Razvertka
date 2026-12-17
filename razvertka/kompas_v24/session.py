@@ -1,0 +1,145 @@
+"""Bind a single diagnostic request to its originating KOMPAS v24 window."""
+from dataclasses import dataclass
+from uuid import UUID
+
+
+@dataclass(frozen=True)
+class Launch:
+    mode: str
+    pid: int
+    main_hwnd: int
+    frame_hwnd: int
+    nonce: UUID
+    reference: int
+
+
+class SessionError(RuntimeError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+class _Windows:
+    def acquire(self, pid):
+        import win32api
+        import win32event
+        import winerror
+
+        # The handle itself is the lease. A crashed worker releases it automatically.
+        mutex = win32event.CreateMutex(None, False, f"Local\\Razvertka.v24.{pid}")
+        if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
+            mutex.Close()
+            raise SessionError("BUSY")
+        self.mutex = mutex
+        self.initialized = False
+
+    def attach(self):
+        import pythoncom
+        from ruled_lap_v24 import WindowsCom
+
+        pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)
+        self.initialized = True
+        return WindowsCom().attach()
+
+    def owner(self, hwnd):
+        from win32process import GetWindowThreadProcessId
+        return GetWindowThreadProcessId(hwnd)[1]
+
+    def identity(self, doc):
+        import pythoncom
+        return doc._oleobj_.QueryInterface(pythoncom.IID_IUnknown)
+
+    def release(self):
+        try:
+            if self.initialized:
+                import pythoncom
+                pythoncom.CoUninitialize()
+        finally:
+            self.mutex.Close()
+
+
+class Session:
+    """Use only on the STA thread that called connect. Never follow a new active tab."""
+
+    def __init__(self, request, backend):
+        self.request = request
+        self._backend = backend
+        self._app = None
+        self.document = None
+        self._identity = None
+        self._closed = False
+
+    def _check(self, *, first=False):
+        req = self.request
+        if (self._app.MainWindowHandle != req.main_hwnd or
+                self._backend.owner(req.main_hwnd) != req.pid):
+            raise SessionError("WRONG_PROCESS")
+        doc = self._app.ActiveDocument
+        if doc is None:
+            if req.frame_hwnd or req.reference or self._identity is not None:
+                raise SessionError("DOCUMENT_CHANGED")
+            if req.mode == "edit":
+                raise SessionError("NO_DOCUMENT")
+            return
+
+        frames = doc.DocumentFrames
+        active = []
+        for i in range(frames.Count):
+            frame = frames.Item(i)
+            if frame.Active:
+                active.append(frame.GetHWND())
+        if (not req.frame_hwnd or not req.reference or active != [req.frame_hwnd] or
+                self._backend.owner(req.frame_hwnd) != req.pid or
+                doc.Reference != req.reference):
+            raise SessionError("DOCUMENT_CHANGED")
+
+        identity = self._backend.identity(doc)
+        if first:
+            self.document = doc
+            self._identity = identity
+        elif self._identity != identity:
+            raise SessionError("DOCUMENT_CHANGED")
+        if req.mode == "edit":
+            if doc.DocumentType != 4:  # ksDocumentPart
+                raise SessionError("NOT_PART")
+            if doc.ReadOnly:
+                raise SessionError("READ_ONLY")
+
+    def assert_current(self):
+        if self._closed:
+            raise SessionError("SESSION_CLOSED")
+        try:
+            self._check()
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self.document = self._identity = self._app = None
+            self._backend.release()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def connect(request: Launch, *, backend=None) -> Session:
+    if request.mode not in ("create", "edit") or request.pid <= 0 or not request.main_hwnd:
+        raise SessionError("INVALID_REQUEST")
+    host = backend if backend is not None else _Windows()
+    session = Session(request, host)
+    host.acquire(request.pid)
+    try:
+        session._app = host.attach()
+        ok, major, *_ = session._app.GetSystemVersion()
+        if not ok or major != 24:
+            raise SessionError("WRONG_VERSION")
+        session._check(first=True)
+        return session
+    except BaseException:
+        session.close()
+        raise

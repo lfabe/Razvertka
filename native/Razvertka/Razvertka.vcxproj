@@ -28,7 +28,8 @@
       <WarningLevel>Level4</WarningLevel>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>$(KOMPAS_SDK)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalIncludeDirectories>$(KOMPAS_SDK)\Include;$(KOMPAS_SDK)\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <ModuleDefinitionFile>$(ProjectDir)Razvertka.def</ModuleDefinitionFile>
@@ -40,6 +41,7 @@
   <ItemGroup>
     <ClInclude Include="resource.h" />
     <ClCompile Include="entry.cpp" />
+    <ClCompile Include="launch.cpp" />
     <ResourceCompile Include="Razvertka.rc" />
     <None Include="Razvertka.def" />
     <None Include="Razvertka.xml" />

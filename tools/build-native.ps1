@@ -7,11 +7,16 @@ $bin = Join-Path $root 'build\stage1\bin'
 if ([string]::IsNullOrWhiteSpace($env:KOMPAS_SDK)) {
     throw 'Укажите в KOMPAS_SDK каталог SDK КОМПАС-3D v24.'
 }
-foreach ($item in 'Include\KAPI7Dual.h', 'lib64\kAPI7.lib') {
+foreach ($item in 'Include\KAPI7Dual.h', 'lib64\kAPI7.lib', 'lib\kAPI7.tlb', 'lib\ksConstants.tlb', 'lib\ksConstants3D.tlb') {
     $path = Join-Path $env:KOMPAS_SDK $item
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Не найден файл SDK КОМПАС-3D v24 $path"
     }
+}
+
+$python = & python -B -c 'import sys, pythoncom, win32com.client, win32event, win32process, tkinter; print(sys.executable)'
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $python -PathType Leaf)) {
+    throw 'Для диагностики нужен Python с pywin32 и Tk.'
 }
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -43,4 +48,6 @@ foreach ($export in '1\s+\w+\s+\w+\s+LIBRARYENTRY', '2\s+\w+\s+\w+\s+LIBRARYID')
 $xml = Get-Content -LiteralPath (Join-Path $source 'Razvertka.xml') -Raw -Encoding utf8
 $null = [xml]$xml
 [System.IO.File]::WriteAllText((Join-Path $bin 'Razvertka.xml'), $xml, [System.Text.Encoding]::Unicode)
-Write-Output "Готово. Razvertka.rtw (x64) и Razvertka.xml в $bin"
+# Local development only. Do not distribute the absolute interpreter and checkout paths.
+@('[worker]', "Python=$python", "Root=$root") | Set-Content -LiteralPath (Join-Path $bin 'Razvertka.ini') -Encoding unicode
+Write-Output "Готово. Razvertka.rtw (x64), Razvertka.xml и локальный Razvertka.ini в $bin"

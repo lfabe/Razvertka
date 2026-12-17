@@ -1,6 +1,8 @@
 #include <windows.h>
 #include "resource.h"
 
+void LaunchDiagnostic(bool edit);
+
 extern "C" int WINAPI LIBRARYID() noexcept
 {
     return IDR_LIB;
@@ -8,20 +10,20 @@ extern "C" int WINAPI LIBRARYID() noexcept
 
 extern "C" void WINAPI LIBRARYENTRY(unsigned int command) noexcept
 {
-    // The diagnostic build deliberately has no document or COM dependencies.
-    const wchar_t* message;
-    switch (command)
-    {
-    case ID_CREATE:
-        message = L"Команда «Создать» доступна. Новая деталь не создавалась.";
-        break;
-    case ID_EDIT:
-        message = L"Команда «Изменить» доступна. Деталь не изменена.";
-        break;
-    default:
+    if (command != ID_CREATE && command != ID_EDIT)
         return;
-    }
 
-    MessageBoxW(GetActiveWindow(), message, L"Развёртки с нахлёстом — диагностика",
-                MB_OK | MB_ICONINFORMATION);
+    try
+    {
+        LaunchDiagnostic(command == ID_EDIT);
+    }
+    catch (const wchar_t* reason)
+    {
+        MessageBoxW(GetActiveWindow(), reason, L"Развёртки с нахлёстом", MB_ICONWARNING);
+    }
+    catch (...)
+    {
+        MessageBoxW(GetActiveWindow(), L"Не удалось получить контекст КОМПАСа.",
+                    L"Развёртки с нахлёстом", MB_ICONWARNING);
+    }
 }
