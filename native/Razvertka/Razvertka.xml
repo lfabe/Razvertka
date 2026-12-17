@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<application id="C053AFAC-B18F-4CAE-B6F3-F3C38BC2D513" title="Развёртки с нахлёстом" showInMenu="true">
+  <toolBarSet id="8927A5BC-3741-44FE-AF37-F9295C628B88" title="Развёртки с нахлёстом">
+    <toolBar id="SYSTEM"/>
+    <toolBar id="494BD546-05F3-45DF-9972-48855AB34B6B" title="Развёртки с нахлёстом" columnsCount="1">
+      <appCommand id="1" title="Создать"/>
+      <appCommand id="2" title="Изменить"/>
+    </toolBar>
+  </toolBarSet>
+  <toolBarTray id="m3d_main">
+    <toolBarSet id="8927A5BC-3741-44FE-AF37-F9295C628B88"/>
+  </toolBarTray>
+  <menu id="C053AFAC-B18F-4CAE-B6F3-F3C38BC2D513">
+    <appItem id="1"/>
+    <appItem id="2"/>
+  </menu>
+</application>
