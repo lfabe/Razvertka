@@ -11,7 +11,7 @@ FIELDS = (
 )
 
 
-def parse_dimensions(values):
+def parse_dimensions(values, *, inner=False):
     numbers = []
     for (_, label, _), text in zip(FIELDS, values):
         try:
@@ -23,10 +23,17 @@ def parse_dimensions(values):
         numbers.append(value)
     if len(numbers) != len(FIELDS):
         raise ValueError("Заполните все пять размеров.")
-    return Parameters.for_cone(*numbers)
+    return Parameters.for_cone(*numbers, inner=inner)
 
 
-def draw_cone(canvas, p):
+def diameter_hint(p, inner):
+    label = "Наружные" if inner else "Внутренние"
+    offset = 0 if inner else 2*p.radial_step()
+    return (f"{label} диаметры    D = {p.bottom-offset:.3f} мм    "
+            f"d = {p.top-offset:.3f} мм").replace(".", ",")
+
+
+def draw_cone(canvas, p, inner=False):
     """Dimensioned elevation, scaled to the current diameters and height."""
     canvas.delete("all")
     w, h = canvas.winfo_width(), canvas.winfo_height()
@@ -39,16 +46,22 @@ def draw_cone(canvas, p):
     y, z = cy-scale*p.height/2, cy+scale*p.height/2
     canvas.create_polygon(cx-t,y,cx+t,y,cx+r,z,cx-r,z,
                           outline=ink, fill="#deedf8", width=2)
+    step = scale*p.radial_step()
+    for side in (-1, 1):
+        canvas.create_line(cx+side*(t-step),y,cx+side*(r-step),z,
+                           fill=accent if inner else guide, dash=(4, 3))
     canvas.create_line(cx,y-12,cx,z+12,fill=guide,dash=(9,3,2,3))
     x = cx+r+23
     for radius, edge, sign, symbol in [(t,y,-1,"d"),(r,z,1,"D")]:
+        canvas.create_line(cx+radius+3,edge,x+5,edge,fill=guide)
+        if inner:
+            radius -= step
         level = edge + 23*sign
         for side in [-1,1]:
             u = cx+side*radius
             canvas.create_line(u,edge+sign*3,u,level+sign*5,fill=guide)
         canvas.create_line(cx-radius,level,cx+radius,level,arrow="both",fill=accent)
         canvas.create_text(cx,level+sign*14,text=symbol,fill=accent,font=("Segoe UI",10,"bold"))
-        canvas.create_line(cx+radius+3,edge,x+5,edge,fill=guide)
     canvas.create_line(x,y,x,z,arrow="both",fill=accent)
     canvas.create_text(x+13,cy,text="H",fill=accent,font=("Segoe UI",10,"bold"))
 
@@ -67,6 +80,7 @@ def show_dialog(create, initial, unfold=False):
     ink, muted, blue = "#192d40", "#485e70", "#005fa8"
     style = ttk.Style(root)
     style.configure("TCheckbutton", background="white", font=("Segoe UI", 10))
+    style.configure("TRadiobutton", background="white", font=("Segoe UI", 10))
     style.configure("TButton", font=("Segoe UI", 10), padding=(8, 4))
 
     def label(parent, text, **options):
@@ -78,8 +92,16 @@ def show_dialog(create, initial, unfold=False):
     body.rowconfigure(2, weight=1)
     label(body, "Конус с нахлёстом", font=("Segoe UI", 15, "bold")).grid(
         row=0, column=0, columnspan=2, sticky="w")
-    label(body, "Наружные диаметры и линейные размеры в мм", fg=muted).grid(
-        row=1, column=0, columnspan=2, sticky="w", pady=(0, 14))
+    mode = tk.Frame(body, bg="white")
+    mode.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 14))
+    label(mode, "Диаметры").pack(side="left")
+    inner = tk.BooleanVar(value=False)
+    radios = []
+    for title, value in (("Наружные", False), ("Внутренние", True)):
+        radio = ttk.Radiobutton(mode, text=title, variable=inner, value=value)
+        radio.pack(side="left", padx=(14, 0))
+        radios.append(radio)
+    label(mode, "Все размеры в мм", fg=muted).pack(side="right")
     preview = tk.Canvas(body, width=247, height=238, bg="#f3f8fc", highlightthickness=0)
     preview.grid(row=2, column=0, sticky="nsew", padx=(0, 20))
     form = tk.Frame(body, bg="white")
@@ -116,21 +138,21 @@ def show_dialog(create, initial, unfold=False):
         if busy:
             return
         try:
-            params = parse_dimensions([v.get() for v in fields])
+            params = parse_dimensions([v.get() for v in fields], inner=inner.get())
         except ValueError as exc:
             params = None
             status.configure(text=str(exc), fg="#b12525")
             preview.delete("all")
             build.configure(state="disabled")
         else:
-            draw_cone(preview, params)
-            status.configure(text="Будет создана новая деталь с проверкой развёртки.", fg=muted)
+            draw_cone(preview, params, inner.get())
+            status.configure(text=diameter_hint(params, inner.get()), fg=muted)
             build.configure(state="normal")
 
     def set_busy(flag):
         nonlocal busy
         busy = flag
-        for widget in [*entries, toggle, cancel, build]:
+        for widget in [*radios, *entries, toggle, cancel, build]:
             widget.configure(state="disabled" if flag else "normal")
         build.configure(text="Построение…" if flag else "Построить")
 
@@ -164,8 +186,8 @@ def show_dialog(create, initial, unfold=False):
     root.protocol("WM_DELETE_WINDOW", close)
     root.bind("<Escape>", close)
     root.bind("<Return>", submit)
-    preview.bind("<Configure>", lambda _: draw_cone(preview, params) if params else None)
-    for value in fields:
+    preview.bind("<Configure>", lambda _: draw_cone(preview, params, inner.get()) if params else None)
+    for value in [inner, *fields]:
         value.trace_add("write", refresh)
     refresh()
     root.update_idletasks()

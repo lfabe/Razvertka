@@ -29,19 +29,24 @@ class Parameters:
             raise ValueError("Недостаточно места для перехода у шва. Увеличьте малый диаметр или уменьшите толщину.")
 
     @classmethod
-    def for_cone(cls, bottom, top, height, thickness, lap):
-        """Choose the transition and cutting allowance for a constant lap."""
+    def for_cone(cls, bottom, top, height, thickness, lap, *, inner=False):
+        """Normalize end diameters to the outer surface before sizing the lap."""
         if not all(isfinite(x) and x > 0 for x in (bottom, top, height, thickness, lap)):
             raise ValueError("Все размеры должны быть положительными числами.")
         if bottom <= top:
             raise ValueError("Большой диаметр должен быть больше малого.")
+        # At fixed z the normal thickness projects to a larger radial step.
+        # Offsetting both ends equally leaves the slope unchanged.
+        step = thickness * hypot(1, (bottom-top)/(2*height))
+        if inner:
+            bottom += 2*step
+            top += 2*step
         if thickness >= top / 2:
             raise ValueError("Толщина должна быть меньше радиуса малого торца.")
         angle = degrees(2*lap/top)
         if angle >= 45:
             raise ValueError(f"Для этого малого диаметра задайте нахлёст меньше {top*pi/8:.4g} мм.")
         lead = max(9., angle + min(.4, (45-angle)/2))
-        step = thickness * hypot(1, (bottom-top)/(2*height))
         q = .35 if top*(1-cos(atan(.35))) > step else .5
         return cls(bottom, top, height, thickness, lap, q, lead)
 
