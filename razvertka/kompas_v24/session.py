@@ -1,5 +1,5 @@
 """Bind a single diagnostic request to its originating KOMPAS v24 window."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 
@@ -58,6 +58,18 @@ class _Windows:
             self.mutex.Close()
 
 
+def _active_frame(doc):
+    frames = doc.DocumentFrames
+    active = []
+    for i in range(frames.Count):
+        frame = frames.Item(i)
+        if frame.Active:
+            active.append(frame.GetHWND())
+    if len(active) != 1 or not active[0]:
+        raise SessionError("DOCUMENT_CHANGED")
+    return active[0]
+
+
 class Session:
     """Use only on the STA thread that called connect. Never follow a new active tab."""
 
@@ -82,13 +94,7 @@ class Session:
                 raise SessionError("NO_DOCUMENT")
             return
 
-        frames = doc.DocumentFrames
-        active = []
-        for i in range(frames.Count):
-            frame = frames.Item(i)
-            if frame.Active:
-                active.append(frame.GetHWND())
-        if (not req.frame_hwnd or not req.reference or active != [req.frame_hwnd] or
+        if (not req.reference or _active_frame(doc) != req.frame_hwnd or
                 self._backend.owner(req.frame_hwnd) != req.pid or
                 doc.Reference != req.reference):
             raise SessionError("DOCUMENT_CHANGED")
@@ -104,6 +110,21 @@ class Session:
                 raise SessionError("NOT_PART")
             if doc.ReadOnly:
                 raise SessionError("READ_ONLY")
+
+    def create_part(self):
+        """Transfer the lease only to the fresh part returned by this Add call."""
+        if self.request.mode != "create":
+            raise SessionError("INVALID_REQUEST")
+        self.assert_current()
+        doc = self._app.Documents.Add(4, True)
+        if doc is None or doc.Reference == self.request.reference:
+            raise SessionError("DOCUMENT_CHANGED")
+        self.request = replace(self.request, mode="edit", frame_hwnd=_active_frame(doc),
+                               reference=doc.Reference)
+        self.document = doc
+        self._identity = self._backend.identity(doc)
+        self.assert_current()
+        return doc
 
     def assert_current(self):
         if self._closed:

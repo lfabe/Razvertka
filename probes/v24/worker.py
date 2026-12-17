@@ -1,5 +1,6 @@
-"""Read-only V02 diagnostic helper, launched by Razvertka.rtw."""
+"""V02 by default. V03 must be explicitly enabled in the local build or CLI."""
 import argparse
+import configparser
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -22,7 +23,9 @@ MESSAGES = {
 }
 
 
-def request_from_args():
+def request_from_args(argv=None):
+    config = configparser.ConfigParser(interpolation=None)
+    config.read(RUNS.parent / "bin" / "Razvertka.ini", encoding="utf-16")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("create", "edit"))
     parser.add_argument("pid", type=int)
@@ -30,7 +33,39 @@ def request_from_args():
     parser.add_argument("frame_hwnd", type=int)
     parser.add_argument("nonce", type=UUID)
     parser.add_argument("reference", type=int)
-    return Launch(**vars(parser.parse_args()))
+    parser.add_argument("--probe", default=config.get("worker", "Probe", fallback="V02"))
+    parser.add_argument("--case", default=config.get("worker", "Case", fallback="A"))
+    args = vars(parser.parse_args(argv))
+    probe, case = args.pop("probe"), args.pop("case")
+    if probe not in ("V02", "V03") or case not in ("A", "B", "C", "missing", "corrupt"):
+        parser.error("Неизвестный режим испытания или образец.")
+    return Launch(**args), probe, case
+
+
+def probe_storage(request, case, report, display):
+    from probes.v24.fixture import inspect_saved, prepare
+
+    try:
+        with connect(request) as session:
+            report("CONNECTED", "V03")
+            if request.mode == "create":
+                path = prepare(session, RUNS, case)
+                report("PREPARED", str(path))
+                display(f"V03. Сохраните новую деталь вручную в {path}", False)
+            else:
+                result = inspect_saved(session.document, RUNS)
+                session.assert_current()
+                report(result, session.document.PathName)
+                display({"VERIFIED": "V03. Подтверждены параметры и шесть операций.",
+                         "MISSING": "V03. Нет записи. Изменение запрещено.",
+                         "CORRUPT": "V03. Запись повреждена. Изменение запрещено."}[result],
+                        result != "VERIFIED")
+            return 0
+    except Exception as exc:
+        code = exc.code if isinstance(exc, SessionError) else "V03_ERROR"
+        report(code, str(exc))
+        display(MESSAGES.get(code, str(exc)), True)
+        return 1
 
 
 def diagnose(request, report, display):
@@ -58,7 +93,7 @@ def diagnose(request, report, display):
 def main():
     import tkinter as tk
 
-    request = request_from_args()
+    request, probe, case = request_from_args()
     RUNS.mkdir(parents=True, exist_ok=True)
     path = RUNS / f"{request.nonce}.jsonl"
     with path.open("x", encoding="utf-8") as log:
@@ -85,9 +120,12 @@ def main():
             root.update()
 
         try:
-            result = diagnose(request, report, display)
-            if result:
-                root.after(3000, root.quit)
+            if probe == "V03":
+                result = probe_storage(request, case, report, display)
+            else:
+                result = diagnose(request, report, display)
+            if result or probe == "V03":
+                root.after(6000 if probe == "V03" else 3000, root.quit)
                 root.mainloop()
             return result
         finally:

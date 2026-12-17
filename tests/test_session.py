@@ -151,6 +151,28 @@ class SessionTests(unittest.TestCase):
             self.host.app.ActiveDocument = document()
             self.reject("DOCUMENT_CHANGED", session.assert_current)
 
+    def test_creation_pins_only_document_returned_by_add(self):
+        new = document(31, 21)
+
+        def add(kind, visible):
+            self.assertEqual((kind, visible), (4, True))
+            self.host.app.ActiveDocument = new
+            return new
+
+        self.host.app.Documents = SimpleNamespace(Add=add)
+        with self.open() as edit:
+            self.reject("INVALID_REQUEST", edit.create_part)
+        with self.open(mode="create") as session:
+            self.assertIs(session.create_part(), new)
+            session.assert_current()
+            self.host.app.ActiveDocument = self.host.original
+            self.reject("DOCUMENT_CHANGED", session.assert_current)
+
+    def test_add_followed_by_switch_does_not_adopt_active(self):
+        self.host.app.Documents = SimpleNamespace(Add=lambda *args: document(31, 21))
+        with self.open(mode="create") as session:
+            self.reject("DOCUMENT_CHANGED", session.create_part)
+
     def test_ambiguous_frame(self):
         self.host.app.ActiveDocument.DocumentFrames.Count = 2
         self.reject("DOCUMENT_CHANGED", self.open)
