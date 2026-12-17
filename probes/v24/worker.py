@@ -1,4 +1,4 @@
-"""V02 by default. V03 must be explicitly enabled in the local build or CLI."""
+"""V02 connection, V03 disposable samples, V04 cone tree and manual link recovery."""
 import argparse
 import configparser
 from dataclasses import asdict
@@ -8,6 +8,8 @@ import time
 from uuid import UUID
 
 from razvertka.kompas_v24.session import Launch, SessionError, connect
+from razvertka.kompas_v24 import storage, tree
+from razvertka.record import RecordError
 
 
 RUNS = Path(__file__).resolve().parents[2] / "build" / "stage1" / "runs"
@@ -15,7 +17,7 @@ MESSAGES = {
     "BUSY": "В этом экземпляре КОМПАСа уже идёт проверка.",
     "WRONG_PROCESS": "Помощник подключился к другому экземпляру КОМПАСа.",
     "WRONG_VERSION": "Требуется КОМПАС-3D v24.",
-    "DOCUMENT_CHANGED": "Исходная вкладка закрыта или выбран другой документ.",
+    "DOCUMENT_CHANGED": "Откройте нужную деталь и повторите команду на её вкладке.",
     "NOT_PART": "Для изменения выберите деталь.",
     "NO_DOCUMENT": "Для изменения откройте деталь.",
     "READ_ONLY": "Деталь открыта только для чтения.",
@@ -37,7 +39,7 @@ def request_from_args(argv=None):
     parser.add_argument("--case", default=config.get("worker", "Case", fallback="A"))
     args = vars(parser.parse_args(argv))
     probe, case = args.pop("probe"), args.pop("case")
-    if probe not in ("V02", "V03") or case not in ("A", "B", "C", "missing", "corrupt"):
+    if probe not in ("V02", "V03", "V04") or case not in ("A", "B", "C", "missing", "corrupt"):
         parser.error("Неизвестный режим испытания или образец.")
     return Launch(**args), probe, case
 
@@ -68,21 +70,71 @@ def probe_storage(request, case, report, display):
         return 1
 
 
-def diagnose(request, report, display):
+def inspect_edit(session, record, report, display, ask):
+    from probes.v24.fixture import tree_report
+
+    session.assert_current()
+    try:
+        snapshot = tree.inspect_tree(session.document, record)
+    except tree.MissingRole as missing:
+        report(missing.code, missing.role)
+        if ask is None:
+            raise
+        if not ask(f"{missing.reason}\nВыберите соответствующую операцию в дереве "
+                   "исходной детали и нажмите ОК для проверки выбора."):
+            report("CANCELLED")
+            display("Восстановление связи отменено.", False)
+            return
+        record = tree.repair_link(session, record, missing.role, ask)
+        if record is None:
+            report("CANCELLED")
+            display("Восстановление связи отменено.", False)
+            return
+        report("LINK_REPAIRED", record.revision)
+        session.assert_current()
+        snapshot = tree.inspect_tree(session.document, record)
+
+    session.assert_current()
+    report("TREE", tree_report(snapshot))
+    if snapshot.issues:
+        tree.highlight_issues(session.document, snapshot)
+        lines = []
+        for x in snapshot.issues[:4]:
+            reason = f"код КОМПАСа {x.error}" if x.error else "ошибка построения"
+            if x.error == 32:
+                reason = "объекты не пересекаются (32)"
+            lines.append(f"«{x.name}» — {reason}")
+        display("Проверьте операции в дереве.\n" + "\n".join(lines), True)
+        report("FEATURE_ERRORS", len(snapshot.issues))
+    else:
+        display(f"Связи конуса подтверждены. Сторонних узлов — {len(snapshot.foreign)}.", False)
+        report("VERIFIED")
+
+
+def diagnose(request, report, display, probe="V02", ask=None):
     """Hold the original identity while the operator can switch tabs."""
     try:
         with connect(request) as session:
             report("CONNECTED")
             name = session.document.Name if session.document is not None else "Без документа"
             display(f"Проверка связи · {name}", False)
-            deadline = time.monotonic() + 4
+            deadline = time.monotonic() + (0 if probe == "V04" else 4)
             while time.monotonic() < deadline:
                 time.sleep(0.2)
                 session.assert_current()
                 display(None, False)
             session.assert_current()
+            if request.mode == "edit":
+                record = storage.read_record(session.document)
+                if record is not None or probe == "V04":
+                    inspect_edit(session, record, report, display, ask)
+                    return 0
             report("OK")
             return 0
+    except (tree.GuardError, RecordError, storage.StorageError) as exc:
+        report(getattr(exc, "code", "UNVERIFIED_TREE"), str(exc))
+        display(str(exc), True)
+        return 1
     except Exception as exc:
         code = exc.code if isinstance(exc, SessionError) else "API_ERROR"
         report(code, str(exc))
@@ -92,12 +144,17 @@ def diagnose(request, report, display):
 
 def main():
     import tkinter as tk
+    from tkinter import messagebox
 
     request, probe, case = request_from_args()
     RUNS.mkdir(parents=True, exist_ok=True)
     path = RUNS / f"{request.nonce}.jsonl"
     with path.open("x", encoding="utf-8") as log:
+        last_status = None
+
         def report(status, detail=""):
+            nonlocal last_status
+            last_status = status
             entry = dict(asdict(request), time=time.time(), status=status, detail=detail)
             print(json.dumps(entry, default=str, ensure_ascii=False), file=log, flush=True)
 
@@ -119,13 +176,18 @@ def main():
                 root.deiconify()
             root.update()
 
+        def ask(text):
+            root.withdraw()
+            return messagebox.askokcancel("Развёртки · Восстановление связи", text,
+                                          default=messagebox.CANCEL, parent=root)
+
         try:
             if probe == "V03":
                 result = probe_storage(request, case, report, display)
             else:
-                result = diagnose(request, report, display)
-            if result or probe == "V03":
-                root.after(6000 if probe == "V03" else 3000, root.quit)
+                result = diagnose(request, report, display, probe, ask)
+            if result or last_status != "OK":
+                root.after(6000, root.quit)
                 root.mainloop()
             return result
         finally:

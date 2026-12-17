@@ -1,4 +1,4 @@
-"""V03 only. Create a disposable cone or audit a saved copy without changing it."""
+"""V03 disposable cones and V04 tree diagnostics."""
 from hashlib import sha256
 import json
 import math
@@ -8,6 +8,7 @@ from uuid import UUID
 
 from geometry import Parameters, shell_profile
 from razvertka.kompas_v24 import storage
+from razvertka.kompas_v24.tree import TYPES
 from razvertka.record import Record, RecordError, encode
 from ruled_lap_v24 import WindowsCom, build
 
@@ -17,8 +18,18 @@ CASES = {
     "B": ("outer", 500, 120, 600, 1.5, 12),
     "C": ("inner", 200, 80, 80, 2.4, 6),
 }
-TYPES = dict(profile=5, shell=545, unbend=536, trimSketch=5, cut=78, rebend=537)
 NEGATIVE_MARKER = "Razvertka.V03"
+
+
+def tree_report(snapshot):
+    """Keep COM objects and user-supplied names out of the diagnostic log."""
+    def entries(nodes):
+        return [dict(reference=f.reference, kind=f.kind, valid=f.valid,
+                     excluded=f.excluded, error=f.error) for f in nodes]
+
+    return dict(unfolded=snapshot.unfolded, types=snapshot.types, counts=snapshot.node_counts,
+                parents=snapshot.parents, excluded=snapshot.excluded,
+                foreign=entries(snapshot.foreign), sheet_nodes=entries(snapshot.sheet_nodes))
 
 
 def _require(ok, message):

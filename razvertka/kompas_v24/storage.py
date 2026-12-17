@@ -12,6 +12,12 @@ class StorageError(RuntimeError):
     pass
 
 
+class MissingLink(StorageError):
+    def __init__(self, role):
+        self.role = role
+        super().__init__(f"Утрачена связь с операцией {role}.")
+
+
 def _context(doc):
     from ruled_lap_v24 import WindowsCom
 
@@ -50,7 +56,7 @@ def resolve_roles(doc, record: Record) -> Dict[str, object]:
     for role, key in record.features.items():
         obj = ids.FindObjectById(key, part)
         if obj is None or ids.GetObjectId(obj, part) != key:
-            raise StorageError(f"Утрачена связь с операцией {role}.")
+            raise MissingLink(role)
         result[role] = obj
     return result
 
