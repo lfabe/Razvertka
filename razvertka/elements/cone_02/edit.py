@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import math
 
 from geometry import flat_lap_curves, shell_profile
-from probes.v24.cone_reader import measure_cone
+from .reader import measure_cone
 from razvertka.kompas_v24.tree import rebuild_and_inspect
 from ruled_lap_v24 import WindowsCom, check_flat, checked, coords, edges, model_objects
 

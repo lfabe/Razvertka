@@ -14,7 +14,7 @@ from ruled_lap_v24 import WindowsCom, coords, edges, model_objects, seam_points
 
 
 TOL = .001
-RUNS = Path(__file__).resolve().parents[2] / "build" / "stage1" / "runs"
+RUNS = Path(__file__).resolve().parents[3] / "build" / "stage1" / "runs"
 
 
 class MeasurementError(ValueError):

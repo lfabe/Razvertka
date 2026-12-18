@@ -1,13 +1,13 @@
 """Shared commands. Only element adapters see the geometry API."""
 from contextlib import ExitStack
 
-from razvertka.catalog import prepare_inputs, trial_catalog
+from razvertka.catalog import prepare_inputs, application_catalog
 from razvertka.kompas_v24 import storage, update
 from razvertka.record import Record
 
 
 def create(session, key, inputs, flat, *, catalog=None):
-    catalog = catalog or trial_catalog()
+    catalog = catalog or application_catalog()
     element = catalog.get(key)
     if inputs is None:
         return None

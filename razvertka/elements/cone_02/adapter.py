@@ -1,11 +1,12 @@
-"""The cone.02 trial adapter over the unchanged macro and V05–V07."""
+"""Cone element backed by the sheet-metal macro and API7."""
 from dataclasses import dataclass, replace
 import math
 from types import SimpleNamespace
 
 from geometry import Parameters, shell_profile
-from probes.v24 import cone_edit, fixture
-from probes.v24.cone_reader import TOL
+from . import edit as cone_edit
+from .roles import cone_roles
+from .reader import TOL
 from razvertka.catalog import Prepared
 from razvertka.kompas_v24 import tree
 from ruled_lap_v24 import WindowsCom, build
@@ -44,6 +45,10 @@ class Cone:
     title = "Конический тип 2"
     group = "Патрубки"
     algorithm = 1
+
+    def form(self, measurement=None):
+        from .form import ConeForm
+        return ConeForm(self, measurement)
 
     def prepare(self, inputs):
         if type(inputs) is not dict or set(inputs) != {"basis", "D", "d", "H", "s", "L"}:
@@ -92,7 +97,7 @@ class Cone:
         build(factory, WindowsCom(), arcs, None, "contact", p=p,
               check_unfold=True, leave_flat=context.flat)
         context.session.assert_current()
-        return fixture.cone_roles(context.session.document)
+        return cone_roles(context.session.document)
 
     def verify(self, context, roles, params):
         # build() and change() already verify the solid, seam and two unfolding cycles.

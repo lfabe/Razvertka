@@ -10,9 +10,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from geometry import Parameters, flat_lap_curves, shell_profile
-from probes.v24 import cone_edit
-from probes.v24.cone_adapter import EditRequest
-from probes.v24.cone_reader import Measurement
+from razvertka.elements.cone_02 import edit as cone_edit
+from razvertka.elements.cone_02.adapter import EditRequest
+from razvertka.elements.cone_02.reader import Measurement
 from probes.v24 import worker
 from razvertka.kompas_v24 import update
 from razvertka.kompas_v24.session import SessionError

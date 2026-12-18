@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass
 import json
 from uuid import UUID
 
-from razvertka.catalog import trial_catalog
+from razvertka.catalog import application_catalog
 
 
 ROLES = ("profile", "shell", "unbend", "trimSketch", "cut", "rebend")
@@ -37,7 +37,7 @@ class Record:
 
     def parameters(self, catalog=None):
         """Compatibility accessor for the normalized geometry of this record."""
-        registry = catalog if catalog is not None else trial_catalog()
+        registry = catalog if catalog is not None else application_catalog()
         try:
             element = registry.get(self.element)
             _require(self.algorithm == element.algorithm, "Версия алгоритма не поддерживается.")

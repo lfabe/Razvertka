@@ -1,4 +1,4 @@
-# Build the diagnostic KOMPAS v24 package without installing it.
+# Build the interactive KOMPAS v24 package without installing it.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $root 'native\Razvertka'
@@ -16,7 +16,7 @@ foreach ($item in 'Include\KAPI7Dual.h', 'lib64\kAPI7.lib', 'lib\kAPI7.tlb', 'li
 
 $python = & python -B -c 'import sys, pythoncom, win32com.client, win32event, win32process, tkinter; print(sys.executable)'
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $python -PathType Leaf)) {
-    throw 'Для диагностики нужен Python с pywin32 и Tk.'
+    throw 'Для локальной сборки нужен Python с pywin32 и Tk.'
 }
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -49,5 +49,5 @@ $xml = Get-Content -LiteralPath (Join-Path $source 'Razvertka.xml') -Raw -Encodi
 $null = [xml]$xml
 [System.IO.File]::WriteAllText((Join-Path $bin 'Razvertka.xml'), $xml, [System.Text.Encoding]::Unicode)
 # Local development only. Do not distribute the absolute interpreter and checkout paths.
-@('[worker]', "Python=$python", "Root=$root") | Set-Content -LiteralPath (Join-Path $bin 'Razvertka.ini') -Encoding unicode
+@('[worker]', "Python=$python", "Root=$root", 'Mode=interactive') | Set-Content -LiteralPath (Join-Path $bin 'Razvertka.ini') -Encoding unicode
 Write-Output "Готово. Razvertka.rtw (x64), Razvertka.xml и локальный Razvertka.ini в $bin"

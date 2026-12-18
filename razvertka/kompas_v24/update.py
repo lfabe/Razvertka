@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from razvertka.catalog import Element, prepare_inputs, trial_catalog
+from razvertka.catalog import Element, prepare_inputs, application_catalog
 from razvertka.kompas_v24 import storage, tree
 from razvertka.kompas_v24.session import SessionError
 from razvertka.record import Record
@@ -58,7 +58,7 @@ class Snapshot:
 
 
 def capture(session, *, catalog=None) -> Snapshot:
-    catalog = catalog or trial_catalog()
+    catalog = catalog or application_catalog()
     session.assert_current()
     doc = session.document
     record = storage.read_record(doc, catalog=catalog)
@@ -129,7 +129,7 @@ def _check_result(before, result, candidate, request, params, roles):
 
 def apply_edit(session, before: Snapshot, request, *, catalog=None) -> Snapshot:
     try:
-        return _apply(session, before, request, catalog or trial_catalog())
+        return _apply(session, before, request, catalog or application_catalog())
     except SessionError as exc:
         if exc.code != "DOCUMENT_CHANGED":
             raise

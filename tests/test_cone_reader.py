@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
 
-from probes.v24 import cone_reader as reader
+from razvertka.elements.cone_02 import reader
 from probes.v24 import worker
 from tests.test_record import sample
 

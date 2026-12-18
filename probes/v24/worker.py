@@ -1,4 +1,4 @@
-"""Diagnostic commands and explicitly enabled V03–V08 trials."""
+"""Entry point for the interactive plugin and explicit diagnostic runs."""
 import argparse
 import configparser
 from contextlib import contextmanager
@@ -11,7 +11,7 @@ from uuid import UUID
 from razvertka import workflow
 from razvertka.kompas_v24.session import Launch, SessionError, connect
 from razvertka.kompas_v24 import storage, tree
-from probes.v24.cone_adapter import EditRequest
+from razvertka.elements.cone_02.adapter import EditRequest
 from razvertka.kompas_v24.update import UpdateError, apply_edit
 from razvertka.record import RecordError
 
@@ -47,12 +47,16 @@ def request_from_args(argv=None):
     parser.add_argument("frame_hwnd", type=int)
     parser.add_argument("nonce", type=UUID)
     parser.add_argument("reference", type=int)
-    parser.add_argument("--probe", default=config.get("worker", "Probe", fallback="V02"))
+    interactive = config.get("worker", "Mode", fallback="") == "interactive"
+    default = "interactive" if interactive else "V02"
+    parser.add_argument("--probe", default=config.get("worker", "Probe", fallback=default))
     parser.add_argument("--case", default=config.get("worker", "Case", fallback=None))
     parser.add_argument("--trial", default=config.get("worker", "Trial", fallback=""))
     args = vars(parser.parse_args(argv))
     probe, case = args.pop("probe"), args.pop("case")
     trial = args.pop("trial")
+    if probe == "interactive":
+        return Launch(**args), probe, None
     if probe == "V08":
         if case not in ("A", "B", "C") or (args["mode"] == "edit" and not trial):
             parser.error("Для V08 укажите образец A, B или C, для изменения также UUID запуска.")
@@ -136,7 +140,7 @@ def inspect_edit(session, record, report, display, ask):
 
 
 def probe_dimensions(session, record, report, display):
-    from probes.v24.cone_reader import measure_cone
+    from razvertka.elements.cone_02.reader import measure_cone
 
     session.assert_current()
     snapshot = tree.inspect_tree(session.document, record)
@@ -325,6 +329,9 @@ def main():
             print(json.dumps(entry, default=str, ensure_ascii=False), file=log, flush=True)
 
         report("START")
+        if probe == "interactive":
+            from razvertka.ui.window import run
+            return run(request, report)
         root = tk.Tk()
         root.withdraw()
         root.overrideredirect(True)

@@ -18,6 +18,7 @@ class Element(Protocol):
     group: str
     algorithm: int
 
+    def form(self, measurement=None): ...
     def prepare(self, inputs: dict) -> Prepared: ...
     def unpack(self, record) -> Prepared: ...
     def inspect_tree(self, doc, record): ...
@@ -63,9 +64,13 @@ class Catalog:
         return tuple(self._elements.values())
 
 
-def trial_catalog() -> Catalog:
-    from probes.v24.cone_adapter import Cone
+def application_catalog() -> Catalog:
+    from razvertka.elements.cone_02.adapter import Cone
 
     catalog = Catalog()
     catalog.register(Cone())
     return catalog
+
+
+# Existing probe scripts use the same registry as the interactive commands.
+trial_catalog = application_catalog

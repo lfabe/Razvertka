@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from probes.v24.cone_adapter import Cone
+from razvertka.elements.cone_02.adapter import Cone
 from razvertka.catalog import Catalog, trial_catalog
 from razvertka.record import RecordError, decode, encode
 from tests.test_record import sample
