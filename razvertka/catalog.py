@@ -1,0 +1,71 @@
+"""Explicit registration of implemented sheet-metal elements."""
+from dataclasses import dataclass
+from typing import Protocol, Tuple
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """Original input for the record, plus normalized, element-specific geometry."""
+    input: dict
+    seam: dict
+    sheet: dict
+    geometry: object
+
+
+class Element(Protocol):
+    key: str
+    title: str
+    group: str
+    algorithm: int
+
+    def prepare(self, inputs: dict) -> Prepared: ...
+    def unpack(self, record) -> Prepared: ...
+    def inspect_tree(self, doc, record): ...
+    def measure(self, context, tree, record): ...
+    def build(self, context, params: Prepared, roles: dict) -> dict: ...
+    def verify(self, context, roles: dict, params: Prepared) -> None: ...
+    def same(self, left, right) -> bool: ...
+    def matches(self, actual, params: Prepared) -> bool: ...
+
+
+def prepare_inputs(element: Element, inputs: dict, flat: bool) -> Prepared:
+    """Keep handles, widgets and live API7 objects out of form data."""
+    if type(flat) is not bool:
+        raise ValueError("Не задано состояние развёртки.")
+    if type(inputs) is not dict or not all(
+            type(k) is str and type(v) in (str, int, float, bool) for k, v in inputs.items()):
+        raise ValueError("Передайте значения полей формы.")
+    return element.prepare(dict(inputs))
+
+
+class Catalog:
+    def __init__(self):
+        self._elements = {}
+
+    def register(self, element: Element) -> None:
+        for name in ("key", "title", "group"):
+            value = getattr(element, name, None)
+            if not isinstance(value, str) or not value or value.strip() != value:
+                raise ValueError(f"Не заполнено поле {name} элемента каталога.")
+        if type(getattr(element, "algorithm", None)) is not int or element.algorithm < 1:
+            raise ValueError("Не указана версия алгоритма.")
+        for method in ("prepare", "unpack", "inspect_tree", "measure", "build", "verify", "same", "matches"):
+            if not callable(getattr(element, method, None)):
+                raise ValueError(f"Для {element.key} не реализован метод {method}.")
+        if element.key in self._elements:
+            raise ValueError(f"Элемент {element.key} уже зарегистрирован.")
+        self._elements[element.key] = element
+
+    def get(self, key: str) -> Element:
+        return self._elements[key]
+
+    def list_ready(self) -> Tuple[Element, ...]:
+        return tuple(self._elements.values())
+
+
+def trial_catalog() -> Catalog:
+    from probes.v24.cone_adapter import Cone
+
+    catalog = Catalog()
+    catalog.register(Cone())
+    return catalog

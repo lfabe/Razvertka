@@ -189,6 +189,12 @@ class TestNativeConstruction(unittest.TestCase):
         cones[0].LimitingEdges=[edge]
         bulge=0.
         m.check_seam(Fake(),cones)
+        # v24 can represent a circular end rim as a spline after trimming.
+        r=m.DEFAULT.R(0.)
+        rim=S(ParamMin=0.,ParamMax=1.,GetPoint=lambda t:
+              (True,r*math.cos(6*t/r),r*math.sin(6*t/r),-4e-8))
+        cones[0].LimitingEdges.append(S(IsArc=False,IsStraight=False,MathCurve=rim))
+        m.check_seam(Fake(),cones)
         bulge=.02
         with self.assertRaisesRegex(RuntimeError,'допуска'):
             m.check_seam(Fake(),cones)

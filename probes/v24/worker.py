@@ -1,15 +1,18 @@
-"""V02 connection, V03 samples, V04 tree, V05 dimensions and V06 trial update."""
+"""Diagnostic commands and explicitly enabled V03–V08 trials."""
 import argparse
 import configparser
-from dataclasses import asdict
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 import time
 from uuid import UUID
 
+from razvertka import workflow
 from razvertka.kompas_v24.session import Launch, SessionError, connect
 from razvertka.kompas_v24 import storage, tree
-from razvertka.kompas_v24.update import EditRequest, UpdateError, apply_edit, capture
+from probes.v24.cone_adapter import EditRequest
+from razvertka.kompas_v24.update import UpdateError, apply_edit
 from razvertka.record import RecordError
 
 
@@ -28,6 +31,12 @@ MESSAGES = {
 }
 
 
+@dataclass(frozen=True)
+class Trial:
+    case: str
+    instance: str
+
+
 def request_from_args(argv=None):
     config = configparser.ConfigParser(interpolation=None)
     config.read(RUNS.parent / "bin" / "Razvertka.ini", encoding="utf-16")
@@ -39,9 +48,17 @@ def request_from_args(argv=None):
     parser.add_argument("nonce", type=UUID)
     parser.add_argument("reference", type=int)
     parser.add_argument("--probe", default=config.get("worker", "Probe", fallback="V02"))
-    parser.add_argument("--case", default=config.get("worker", "Case", fallback="A"))
+    parser.add_argument("--case", default=config.get("worker", "Case", fallback=None))
+    parser.add_argument("--trial", default=config.get("worker", "Trial", fallback=""))
     args = vars(parser.parse_args(argv))
     probe, case = args.pop("probe"), args.pop("case")
+    trial = args.pop("trial")
+    if probe == "V08":
+        if case not in ("A", "B", "C") or (args["mode"] == "edit" and not trial):
+            parser.error("Для V08 укажите образец A, B или C, для изменения также UUID запуска.")
+        return Launch(**args), probe, Trial(case, trial)
+    if case is None:
+        case = "A"
     if probe == "V06":
         if args["mode"] != "edit" or case not in ("A", "B", "C"):
             parser.error("Для V06 требуется команда изменения и образец A, B или C.")
@@ -85,7 +102,8 @@ def inspect_edit(session, record, report, display, ask):
     except tree.MissingRole as missing:
         report(missing.code, missing.role)
         if ask is None:
-            raise
+            raise tree.GuardError(missing.code, missing.reason +
+                                  " Для ручного выбора операции включите испытание V04.") from missing
         if not ask(f"{missing.reason}\nВыберите соответствующую операцию в дереве "
                    "исходной детали и нажмите ОК для проверки выбора."):
             report("CANCELLED")
@@ -146,8 +164,6 @@ def probe_dimensions(session, record, report, display):
 
 
 def probe_update(session, case, report, display):
-    from probes.v24.fixture import CASES
-
     if not UPDATES_VERIFIED:
         raise UpdateError("UPDATE_DISABLED", "Изменение отключено до подтверждения штатной отмены и повтора V07.")
     session.assert_current()
@@ -157,17 +173,39 @@ def probe_update(session, case, report, display):
     if (record is None or path.parent.parent != RUNS.resolve() or not path.is_file()
             or path.parent.name != "V06-" + record.instance or path.suffix.lower() != ".m3d"):
         raise UpdateError("NOT_TRIAL", "Для V06 нужна отдельная испытательная копия.")
-    marker = path.with_suffix(".in-progress")
-    if marker.exists():
-        raise UpdateError("RECOVERY_UNVERIFIED", "Предыдущее изменение не подтверждено. Проверьте деталь.")
-    before = capture(session)
-    request = EditRequest(*CASES[case], flat=before.measurement.unfolded)
+    _guarded_edit(session, path, record, case, report, display, "V06")
+
+
+def probe_workflow(session, mode, trial, report, display, ask=None):
+    from probes.v24.fixture import CASES
+
     session.assert_current()
-    if before.record != record or Path(doc.PathName).resolve() != path:
-        raise UpdateError("STALE_SNAPSHOT", "Документ изменился. Повторите проверку.")
+    if mode == "create":
+        folder = RUNS / ("V08-" + str(session.request.nonce))
+        folder.mkdir()
+        inputs = EditRequest(*CASES[trial.case], flat=False).inputs
+        result = workflow.create(session, "cone.02", inputs, False)
+        path = folder / "trial.m3d"
+        report("CREATED", dict(instance=result.record.instance, path=str(path),
+                               measurement=asdict(result.measurement)))
+        display(f"V08 · Сохраните новую деталь вручную в {path}", False)
+        return
+
+    doc = session.document
+    path = Path(doc.PathName).resolve()
+    record = storage.read_record(doc)
+    if (not UPDATES_VERIFIED or record is None or record.instance != trial.instance
+            or path != RUNS.resolve() / ("V08-" + record.instance) / "trial.m3d"
+            or not path.is_file()):
+        raise UpdateError("NOT_TRIAL", "Для V08 откройте trial.m3d выбранного испытания.")
+    _guarded_edit(session, path, record, trial.case, report, display, "V08", ask)
+
+
+@contextmanager
+def _trial_write(marker):
     marker.touch(exist_ok=False)
     try:
-        result = apply_edit(session, before, request)
+        yield
     except UpdateError as exc:
         if exc.code != "RECOVERY_UNVERIFIED":
             marker.unlink()
@@ -177,10 +215,49 @@ def probe_update(session, case, report, display):
         marker.unlink()
         raise
     marker.unlink()
+
+
+def _guarded_edit(session, path, record, case, report, display, probe, ask=None):
+    from probes.v24.fixture import CASES
+
+    doc = session.document
+    marker = path.with_suffix(".in-progress")
+    if marker.exists():
+        raise UpdateError("RECOVERY_UNVERIFIED", "Предыдущее изменение не подтверждено. Проверьте деталь.")
+    def check_path():
+        session.assert_current()
+        if Path(doc.PathName).resolve() != path:
+            raise UpdateError("STALE_SNAPSHOT", "Путь к документу изменился. Повторите проверку.")
+
+    try:
+        before = workflow.inspect(session)
+    except tree.MissingRole:
+        if ask is None:
+            raise
+
+        def confirm(prompt):
+            answer = ask(prompt)
+            check_path()
+            return answer
+
+        check_path()
+        with _trial_write(marker):
+            inspect_edit(session, record, report, display, confirm)
+        # Repair is its own undo step. Require a new command to change dimensions.
+        return
+    request = EditRequest(*CASES[case], flat=before.measurement.unfolded)
+    check_path()
+    if before.record != record:
+        raise UpdateError("STALE_SNAPSHOT", "Документ изменился. Повторите проверку.")
+    with _trial_write(marker):
+        if probe == "V08":
+            result = workflow.edit(session, before, request.inputs, request.flat)
+        else:
+            result = apply_edit(session, before, request)
     issues = result.tree.issues
     report("UPDATED", dict(revision=result.record.revision, measurement=asdict(result.measurement),
                            issues=[(x.reference, x.error) for x in issues]))
-    message = [f"V06 · Ревизия {result.record.revision}. Файл не сохранён."]
+    message = [f"{probe} · Ревизия {result.record.revision}. Файл не сохранён."]
     for x in issues:
         reason = "объекты не пересекаются (32)" if x.error == 32 else f"ошибка КОМПАСа {x.error}"
         message.append(f"«{x.name}» — {reason}")
@@ -192,6 +269,9 @@ def diagnose(request, report, display, probe="V02", ask=None, case="A"):
     try:
         with connect(request) as session:
             report("CONNECTED")
+            if probe == "V08":
+                probe_workflow(session, request.mode, case, report, display, ask)
+                return 0
             name = session.document.Name if session.document is not None else "Без документа"
             display(f"Проверка связи · {name}", False)
             deadline = time.monotonic() + (0 if probe in ("V04", "V05", "V06") else 4)
@@ -209,7 +289,7 @@ def diagnose(request, report, display, probe="V02", ask=None, case="A"):
                     probe_dimensions(session, record, report, display)
                     return 0
                 if record is not None or probe == "V04":
-                    inspect_edit(session, record, report, display, ask)
+                    inspect_edit(session, record, report, display, ask if probe == "V04" else None)
                     return 0
             report("OK")
             return 0

@@ -1,9 +1,8 @@
-"""V06/V07: update one verified cone without replacing or saving its document."""
+"""Update one verified element without replacing or saving its document."""
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 
-from probes.v24 import cone_edit
-from probes.v24.cone_reader import Measurement, TOL
+from razvertka.catalog import Element, prepare_inputs, trial_catalog
 from razvertka.kompas_v24 import storage, tree
 from razvertka.kompas_v24.session import SessionError
 from razvertka.record import Record
@@ -19,23 +18,28 @@ class UpdateError(RuntimeError):
 
 
 @dataclass(frozen=True)
-class EditRequest:
-    basis: str
-    D: float
-    d: float
-    H: float
-    s: float
-    L: float
+class Change:
+    inputs: dict
     flat: bool
 
-    def next_record(self, old):
-        candidate = replace(old, revision=old.revision + 1,
-                            input=dict(basis=self.basis, D=self.D, d=self.d, H=self.H, s=self.s),
-                            seam=dict(old.seam, width=self.L))
-        candidate.validate()
-        if type(self.flat) is not bool:
-            raise ValueError("Не задано состояние развёртки.")
-        return candidate
+
+@dataclass
+class BuildContext:
+    session: object
+    flat: bool
+    before: object = None
+    mark: object = None
+    stack: object = None
+    created: object = None
+
+    def create_part(self):
+        if self.before is not None or self.created is not None or self.stack is None:
+            raise UpdateError("INVALID_REQUEST", "Повторное создание детали запрещено.")
+        self.created = self.session.create_part()
+        if self.created is None or self.created is not self.session.document or self.created.PathName:
+            raise UpdateError("DOCUMENT_CHANGED", "Не подтверждена новая деталь.")
+        self.stack.enter_context(_exclusive(self.session))
+        return self.created
 
 
 @dataclass(frozen=True)
@@ -44,37 +48,42 @@ class Snapshot:
     reference: int
     record: Record
     tree: "tree.TreeSnapshot" = field(compare=False)
-    measurement: Measurement
+    measurement: object
+    element: Element = field(compare=False)
     # Copy scalars now. Live COM wrappers may refer to changed or deleted objects later.
     roles: tuple
     foreign: tuple
     structure: tuple
 
 
-def capture(session) -> Snapshot:
+def capture(session, *, catalog=None) -> Snapshot:
+    catalog = catalog or trial_catalog()
     session.assert_current()
     doc = session.document
-    record = storage.read_record(doc)
-    snapshot = tree.inspect_tree(doc, record)
+    record = storage.read_record(doc, catalog=catalog)
+    if record is None:
+        raise UpdateError("MISSING", "Деталь не содержит записи элемента.")
+    element = catalog.get(record.element)
+    snapshot = element.inspect_tree(doc, record)
     roles = tuple(sorted((key, obj.Reference) for key, obj in snapshot.roles.items()))
     foreign = tuple(sorted((f.reference, f.kind, f.excluded) for f in snapshot.foreign))
     structure = (dict(snapshot.types), dict(snapshot.parents), dict(snapshot.excluded),
                  dict(snapshot.node_counts),
                  tuple(sorted((f.reference, f.valid, f.error) for f in snapshot.foreign)),
                  tuple(sorted((f.kind, f.excluded, f.valid, f.error) for f in snapshot.sheet_nodes)))
-    measurement = cone_edit.measure_cone(doc, snapshot, record)
+    measurement = element.measure(BuildContext(session, snapshot.unfolded), snapshot, record)
     session.assert_current()
-    if storage.read_record(doc) != record:
+    if storage.read_record(doc, catalog=catalog) != record:
         raise UpdateError("STALE_SNAPSHOT", "Запись изменилась во время измерения.")
-    return Snapshot(doc, doc.Reference, record, snapshot, measurement, roles, foreign, structure)
+    return Snapshot(doc, doc.Reference, record, snapshot, measurement, element, roles, foreign, structure)
 
 
 def _same(a, b):
     x, y = a.measurement, b.measurement
     return (a.document is b.document and a.reference == b.reference and a.record == b.record
             and a.roles == b.roles and a.foreign == b.foreign and a.structure == b.structure
-            and x.complete and y.complete and x.basis == y.basis and x.unfolded == y.unfolded
-            and all(abs(getattr(x, k) - getattr(y, k)) <= TOL for k in ("D", "d", "H", "s", "L")))
+            and x.complete and y.complete and x.unfolded == y.unfolded
+            and a.element.same(x, y))
 
 
 def _unverified(session):
@@ -104,33 +113,35 @@ def _exclusive(session):
             raise _unverified(session) from exc
 
 
-def _check_result(before, result, candidate, request):
+def _check_result(before, result, candidate, request, params, roles):
     m = result.measurement
     if (result.document is not before.document or result.reference != before.reference
-            or result.record != candidate or result.roles != before.roles
+            or result.record != candidate or result.roles != roles
             or result.foreign != before.foreign or not m.complete or m.changes
-            or m.basis != request.basis or m.unfolded != request.flat
-            or any(abs(getattr(m, k) - getattr(request, k)) > TOL for k in ("D", "d", "H", "s", "L"))):
+            or m.unfolded != request.flat or not result.element.matches(m, params)):
         raise RuntimeError("Контрольное чтение не подтвердило результат изменения.")
 
 
-def apply_edit(session, before: Snapshot, request: EditRequest) -> Snapshot:
+def apply_edit(session, before: Snapshot, request, *, catalog=None) -> Snapshot:
     try:
-        return _apply(session, before, request)
+        return _apply(session, before, request, catalog or trial_catalog())
     except SessionError as exc:
         if exc.code != "DOCUMENT_CHANGED":
             raise
         raise UpdateError("STALE_SNAPSHOT", "Изменилась активная деталь.") from exc
 
 
-def _apply(session, before, request):
+def _apply(session, before, request, catalog):
     if getattr(session, "recovery_unverified", False) is True:
         raise _unverified(session)
     if not before.measurement.complete:
-        raise UpdateError("INCOMPLETE", "Получены не все размеры. Проверьте геометрию конуса.")
+        raise UpdateError("INCOMPLETE", "Получены не все размеры. Проверьте геометрию элемента.")
     try:
-        candidate = request.next_record(before.record)
-        params = candidate.parameters()
+        element = catalog.get(before.record.element)
+        params = prepare_inputs(element, request.inputs, request.flat)
+        candidate = replace(before.record, revision=before.record.revision + 1,
+                            input=params.input, seam=params.seam, sheet=params.sheet)
+        candidate.validate(catalog)
     except (ValueError, TypeError, ArithmeticError) as exc:
         raise UpdateError("INVALID_INPUT", str(exc)) from exc
 
@@ -138,21 +149,26 @@ def _apply(session, before, request):
     if session.document is not before.document:
         raise UpdateError("STALE_SNAPSHOT", "Изменилась активная деталь.")
     with _exclusive(session) as (app, native):
-        current = capture(session)
+        current = capture(session, catalog=catalog)
         if not _same(before, current):
             raise UpdateError("STALE_SNAPSHOT", "Деталь изменилась. Повторите чтение размеров.")
         if (replace(candidate, revision=current.record.revision) == current.record
                 and not current.measurement.changes and current.measurement.unfolded == request.flat):
             return current
         with _undo_group(session, app, native, current.record,
-                         lambda: _same(current, capture(session))) as mark:
-            cone_edit.change(session, current, params, request.flat, mark)
+                         lambda: _same(current, capture(session, catalog=catalog)), catalog) as mark:
+            context = BuildContext(session, request.flat, current, mark)
+            roles = element.build(context, params, dict(current.tree.roles))
+            element.verify(context, roles, params)
+            refs = tuple(sorted((key, obj.Reference) for key, obj in roles.items()))
+            if refs != current.roles:
+                candidate = replace(candidate, features=storage.feature_ids(current.document, roles))
             session.assert_current()
             if not native.UndoContainer or app.EnableTaskAccess:
                 raise RuntimeError("Не подтверждена группа изменений.")
-            storage.write_record(current.document, candidate)
-            result = capture(session)
-            _check_result(current, result, candidate, request)
+            storage.write_record(current.document, candidate, catalog=catalog)
+            result = capture(session, catalog=catalog)
+            _check_result(current, result, candidate, request, params, refs)
         return result
 
 
@@ -168,13 +184,8 @@ def repair_record(session, old, candidate):
 
         if not unchanged():
             raise UpdateError("STALE_SNAPSHOT", "Перед восстановлением связи запись изменилась.")
-        profile = storage.resolve_roles(doc, candidate)["profile"]
-        sketch = WindowsCom().query(profile, "ISketch")
         with _undo_group(session, app, native, old, unchanged) as mark:
-            # On v24 neither AddVariable nor Note alone creates an undo step.
-            # Closing the unchanged profile records a full model snapshot (V07).
-            if sketch.BeginEdit() is None or not sketch.EndEdit():
-                raise RuntimeError("Не удалось зафиксировать исходное состояние эскиза.")
+            tree.anchor_repair(doc, candidate, WindowsCom().query)
             mark()
             session.assert_current()
             storage.write_record(doc, candidate)
@@ -182,7 +193,7 @@ def repair_record(session, old, candidate):
 
 
 @contextmanager
-def _undo_group(session, app, native, old, restored):
+def _undo_group(session, app, native, old, restored, catalog=None):
     session.assert_current()
     if native.UndoContainer or not native.EnableUndo or app.EnableTaskAccess:
         raise UpdateError("BUSY", "Не подтверждены условия безопасного изменения.")
@@ -224,7 +235,7 @@ def _undo_group(session, app, native, old, restored):
                 session.assert_current()
                 if not app.IsKompasCommandEnable(UNDO + 1):
                     raise RuntimeError("Не подтверждён переход к повтору.")
-                if storage.read_record(session.document) != old:
+                if storage.read_record(session.document, catalog=catalog) != old:
                     raise RuntimeError("Отмена не восстановила исходную запись.")
             if not restored():
                 raise RuntimeError("После отмены исходная деталь не подтверждена.")

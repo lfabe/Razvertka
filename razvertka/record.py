@@ -1,10 +1,9 @@
 """Versioned, document-local description of an element. No COM dependencies."""
 from dataclasses import asdict, dataclass
 import json
-from math import isfinite
 from uuid import UUID
 
-from geometry import Parameters
+from razvertka.catalog import trial_catalog
 
 
 ROLES = ("profile", "shell", "unbend", "trimSketch", "cut", "rebend")
@@ -24,10 +23,6 @@ def _keys(value, expected):
              "Неполный или неизвестный состав полей записи.")
 
 
-def _number(value):
-    return type(value) in (int, float) and isfinite(value)
-
-
 @dataclass(frozen=True)
 class Record:
     instance: str
@@ -40,25 +35,17 @@ class Record:
     algorithm: int = 1
     revision: int = 1
 
-    def parameters(self):
-        """Normalize on demand. The stored input stays in the selected diameter basis."""
-        _require(self.element == "cone.02" and self.algorithm == 1,
-                 "Тип элемента или версия алгоритма не поддерживаются.")
-        _keys(self.features, ROLES)
-        _keys(self.input, ("basis", "D", "d", "H", "s"))
-        _keys(self.seam, ("mode", "width"))
-        _keys(self.sheet, ("kFactor",))
-        _require(self.input["basis"] in ("outer", "inner"), "Неизвестная база диаметров.")
-        _require(self.seam["mode"] == "lap" and self.sheet["kFactor"] == 0.5,
-                 "Неизвестный тип шва или коэффициент нейтрального слоя.")
-        dims = [self.input[k] for k in ("D", "d", "H", "s")] + [self.seam["width"]]
+    def parameters(self, catalog=None):
+        """Compatibility accessor for the normalized geometry of this record."""
+        registry = catalog if catalog is not None else trial_catalog()
         try:
-            _require(all(map(_number, dims)), "Неверный числовой параметр конуса.")
-            return Parameters.for_cone(*dims, inner=self.input["basis"] == "inner")
-        except (ValueError, ArithmeticError) as exc:
-            raise RecordError("Недопустимые размеры конуса.") from exc
+            element = registry.get(self.element)
+            _require(self.algorithm == element.algorithm, "Версия алгоритма не поддерживается.")
+            return element.unpack(self).geometry
+        except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+            raise RecordError("Неизвестный тип, версия или неверные параметры элемента.") from exc
 
-    def validate(self):
+    def validate(self, catalog=None):
         _require(type(self.schema) is int and self.schema == 1, "Неизвестная версия записи.")
         _require(all(type(v) is int and v > 0 for v in (self.revision, self.algorithm)),
                  "Неверная версия алгоритма или ревизия.")
@@ -67,15 +54,19 @@ class Record:
                      "Неверный UUID экземпляра.")
         except ValueError as exc:
             raise RecordError("Неверный UUID экземпляра.") from exc
-        _require(type(self.features) is dict and
+        _require(type(self.element) is str and self.element and
+                 all(type(v) is dict for v in (self.input, self.seam, self.sheet)),
+                 "Неверный формат данных элемента.")
+        _require(type(self.features) is dict and self.features and
+                 all(type(k) is str and k.strip() for k in self.features) and
                  all(type(v) is str and v.strip() and "\0" not in v for v in self.features.values())
                  and len(set(self.features.values())) == len(self.features),
                  "Ссылка на операцию пуста или повторяется.")
-        self.parameters()
+        self.parameters(catalog)
 
 
-def encode(record: Record) -> str:
-    record.validate()
+def encode(record: Record, *, catalog=None) -> str:
+    record.validate(catalog)
     return json.dumps(asdict(record), allow_nan=False, separators=(",", ":"))
 
 
@@ -85,7 +76,7 @@ def _unique(pairs):
     return result
 
 
-def decode(raw: str) -> Record:
+def decode(raw: str, *, catalog=None) -> Record:
     _require(type(raw) is str, "В хранилище ожидалась строка JSON.")
     try:
         data = json.loads(raw, object_pairs_hook=_unique)
@@ -93,5 +84,5 @@ def decode(raw: str) -> Record:
         raise RecordError("Повреждена запись плагина в детали.") from exc
     _keys(data, Record.__dataclass_fields__)
     record = Record(**data)
-    record.validate()
+    record.validate(catalog)
     return record

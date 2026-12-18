@@ -229,6 +229,15 @@ def rebuild_and_inspect(session, record):
     return snapshot
 
 
+def anchor_repair(doc, candidate, query):
+    # On v24 neither AddVariable nor Note alone creates an undo step.
+    # Closing the unchanged profile records a full model snapshot (V07).
+    profile = storage.resolve_roles(doc, candidate)["profile"]
+    sketch = query(profile, "ISketch")
+    if sketch.BeginEdit() is None or not sketch.EndEdit():
+        raise RuntimeError("Не удалось зафиксировать исходное состояние эскиза.")
+
+
 def repair_link(session, record, role, confirm):
     """Validate a manual selection twice. Only explicit confirmation changes metadata."""
     doc = session.document

@@ -10,7 +10,7 @@ from geometry import Parameters
 from razvertka.kompas_v24 import storage
 from razvertka.kompas_v24.tree import TreeSnapshot, inspect_tree
 from razvertka.record import Record
-from ruled_lap_v24 import WindowsCom, coords, edges, model_objects
+from ruled_lap_v24 import WindowsCom, coords, edges, model_objects, seam_points
 
 
 TOL = .001
@@ -211,10 +211,11 @@ def _lap(shell, wall, lips):
     lip, curves = lips[0]
     widths, spans = [], []
     for curve in curves:
-        a, b = curve.ParamMin, curve.ParamMax
+        points = seam_points(curve, shell.height)
+        if not points:
+            continue
         heights = []
-        for i in range(201):
-            x, y, z = coords(curve.GetPoint(a+(b-a)*i/200))
+        for x, y, z in points:
             r = shell.radius_at(z)
             _require(abs(math.hypot(x, y)-r) <= TOL, "Кромка вышла за радиус контакта.")
             angle = math.remainder(math.atan2(y, x) - shell.origin, 2*math.pi)

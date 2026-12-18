@@ -43,6 +43,18 @@ class StorageTests(unittest.TestCase):
             storage.resolve_roles(self.doc, sample())
         self.mgr.Add.assert_not_called()
 
+    def test_find_failure_identifies_role_without_writing(self):
+        record = sample()
+        def lookup(key, parent):
+            if key == record.features["cut"]:
+                raise RuntimeError("FindObjectById refused malformed ID")
+            return key
+        self.ids.FindObjectById.side_effect = lookup
+        with self.assertRaises(storage.MissingLink) as failure:
+            storage.resolve_roles(self.doc, record)
+        self.assertEqual(failure.exception.role, "cut")
+        self.mgr.Add.assert_not_called()
+
     def test_parent(self):
         record = sample()
         self.assertEqual(storage.resolve_roles(self.doc, record), record.features)

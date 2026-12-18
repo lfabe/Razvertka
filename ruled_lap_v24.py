@@ -206,6 +206,15 @@ def trim_lap(com, part, sm, container, p):
     validate_box(com.bounds(part), p)
 
 
+def seam_points(curve, height):
+    """v24 sometimes returns a trimmed circular end rim as a non-arc spline."""
+    a, b = curve.ParamMin, curve.ParamMax
+    points = [coords(curve.GetPoint(a + (b-a)*i/200)) for i in range(201)]
+    if any(all(abs(z-end) < 1e-6 for _, _, z in points) for end in (0., height)):
+        return []
+    return points
+
+
 def check_seam(com, faces, p=DEFAULT):
     """Measure the trimmed contact boundary in the folded B-rep."""
     cones = sorted((face for face in faces if face.IsCone), key=lambda f: f.GetArea(0))
@@ -221,11 +230,11 @@ def check_seam(com, faces, p=DEFAULT):
     for edge in edges(com, lip):
         if edge.IsArc or edge.IsStraight:
             continue
-        curve = edge.MathCurve
-        t0, t1 = curve.ParamMin, curve.ParamMax
+        points = seam_points(edge.MathCurve, p.height)
+        if not points:
+            continue
         heights = []
-        for i in range(201):
-            x, y, z = coords(curve.GetPoint(t0 + (t1-t0)*i/200))
+        for x, y, z in points:
             heights.append(z)
             widths.append(p.R(z)*math.atan2(y, x))
             radial_errors.append(abs(math.hypot(x, y) - p.R(z)))
@@ -234,7 +243,7 @@ def check_seam(com, faces, p=DEFAULT):
     for lo, hi in sorted(spans):
         checked(abs(lo-at) < .001, "Непрерывность подрезанной кромки")
         at = hi
-    checked(abs(at-p.height) < .001, "Длина шва по высоте")
+    checked(widths and abs(at-p.height) < .001, "Длина шва по высоте")
     if max(abs(v-p.lap) for v in widths) > .001 or max(radial_errors) > .001:
         raise RuntimeError(f"Нахлёст вне допуска. Ширина {min(widths):.6f}…{max(widths):.6f} мм, "
                            f"отклонение по радиусу {max(radial_errors):.6f} мм.")

@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 from geometry import Parameters, flat_lap_curves, shell_profile
 from probes.v24 import cone_edit
+from probes.v24.cone_adapter import EditRequest
 from probes.v24.cone_reader import Measurement
 from probes.v24 import worker
 from razvertka.kompas_v24 import update
@@ -19,7 +20,7 @@ from razvertka.kompas_v24.tree import TreeSnapshot, Feature, TYPES
 from tests.test_record import sample
 
 
-B = update.EditRequest("outer", 500, 120, 600, 1.5, 12, False)
+B = EditRequest("outer", 500, 120, 600, 1.5, 12, False)
 
 
 class SketchTests(unittest.TestCase):
@@ -152,13 +153,13 @@ class Model:
             self.foreign[0] = replace(self.foreign[0], error=32)
         return self.inspect()
 
-    def write(self, doc, record):
+    def write(self, doc, record, *, catalog=None):
         self.writes.append("storage")
         self.record = record
         if self.fault == "write":
             raise RuntimeError("write")
 
-    def read(self, doc):
+    def read(self, doc, *, catalog=None):
         if self.fault == "control" and self.record.revision > 1:
             self.fault = None
             raise RuntimeError("control")
@@ -182,8 +183,8 @@ class UpdateTests(unittest.TestCase):
             (update.storage, "read_record", api.read),
             (update.storage, "write_record", api.write),
             (update.tree, "inspect_tree", api.inspect),
-            (update.cone_edit, "measure_cone", lambda *args: api.live),
-            (update.cone_edit, "change", api.change),
+            (cone_edit, "measure_cone", lambda *args: api.live),
+            (cone_edit, "change", api.change),
             (update, "WindowsCom", lambda: NS(query=lambda obj, kind: obj)),
         ]:
             p = patch.object(obj, name, value)
@@ -238,7 +239,7 @@ class UpdateTests(unittest.TestCase):
         api.live = replace(api.live, D=300, d=80, changes={}, unfolded=True)
         a = update.capture(api.session)
         b = update.apply_edit(api.session, a, B)
-        returned = update.apply_edit(api.session, b, update.EditRequest("outer", 300, 80, 400, 2, 6, True))
+        returned = update.apply_edit(api.session, b, EditRequest("outer", 300, 80, 400, 2, 6, True))
         self.assertEqual([s.record.revision for s in (a, b, returned)], [1, 2, 3])
         self.assertEqual([s.measurement.L for s in (a, b, returned)], [6, 12, 6])
         self.assertEqual(returned.measurement, a.measurement)
@@ -305,7 +306,7 @@ class UpdateTests(unittest.TestCase):
             api.UndoContainer = False
             raise RuntimeError("group lost")
 
-        with patch.object(update.cone_edit, "change", lost), self.assertRaises(update.UpdateError) as ctx:
+        with patch.object(cone_edit, "change", lost), self.assertRaises(update.UpdateError) as ctx:
             update.apply_edit(api.session, before, B)
         self.assertEqual(ctx.exception.code, "RECOVERY_UNVERIFIED")
         self.assertNotIn("undo", api.writes)
@@ -340,7 +341,7 @@ class UpdateTests(unittest.TestCase):
     def test_untouched_group_does_not_undo_previous_step(self):
         api = self.model()
         before = update.capture(api.session)
-        with patch.object(update.cone_edit, "change", side_effect=RuntimeError("profile unavailable")), \
+        with patch.object(cone_edit, "change", side_effect=RuntimeError("profile unavailable")), \
                 self.assertRaises(update.UpdateError) as ctx:
             update.apply_edit(api.session, before, B)
         self.assertEqual(ctx.exception.code, "RECOVERED")
@@ -350,7 +351,7 @@ class UpdateTests(unittest.TestCase):
         api = self.model()
         api.live = replace(api.live, D=300, d=80, changes={})
         before = update.capture(api.session)
-        unchanged = update.EditRequest("outer", 300, 80, 400, 2, 6, False)
+        unchanged = EditRequest("outer", 300, 80, 400, 2, 6, False)
         self.assertEqual(update.apply_edit(api.session, before, unchanged), before)
         self.assertEqual(api.writes, [])
 
@@ -361,7 +362,7 @@ class UpdateTests(unittest.TestCase):
         def remove(*args):
             api.change(*args)
             api.foreign.clear()
-        with patch.object(update.cone_edit, "change", remove), self.assertRaises(update.UpdateError) as ctx:
+        with patch.object(cone_edit, "change", remove), self.assertRaises(update.UpdateError) as ctx:
             update.apply_edit(api.session, before, B)
         self.assertEqual(ctx.exception.code, "RECOVERED")
         self.assertEqual(update.capture(api.session), before)
