@@ -63,16 +63,27 @@ class Measurement:
         return not self.errors and all(v is not None for v in (self.D, self.d, self.H, self.s, self.L))
 
 
-def _body_parameters(tree):
+def _body_parameters(tree, values):
+    """Keep each usable dimension even if the next API call fails."""
     q = WindowsCom().query
     body = q(tree.roles["shell"], "ISheetMetalBody")
+    _require(body.Direction == 0 and body.ThicknessDirection,
+             "Изменено направление построения обечайки.")
+    for field, read in (("H", lambda: body.Depth(True)), ("s", lambda: body.Thickness)):
+        try:
+            value = read()
+            if math.isfinite(value) and value > 0:
+                values[field] = value
+        except Exception:
+            # A COM failure on one property must not hide the other.
+            values[field] = None
+    _require(values.get("H") and values.get("s"), "Не подтверждены глубина или толщина обечайки.")
     ruled = q(tree.roles["shell"], "ISheetMetalRuledShell")
-    _require(body.Direction == 0 and body.ThicknessDirection and ruled.DraftOutward(True)
-             and not ruled.KeepRadius, "Изменено направление построения обечайки.")
-    h, s, angle = body.Depth(True), body.Thickness, ruled.DraftValue(True)
-    _require(all(math.isfinite(x) and x > 0 for x in (h, s, angle)) and angle < 90,
-             "Не подтверждены глубина, толщина или уклон обечайки.")
-    return h, s, angle
+    _require(ruled.DraftOutward(True) and not ruled.KeepRadius,
+             "Изменено направление уклона обечайки.")
+    angle = ruled.DraftValue(True)
+    _require(math.isfinite(angle) and 0 < angle < 90, "Не подтверждён уклон обечайки.")
+    return values["H"], values["s"], angle
 
 
 def _read_shell(tree, h, s, angle):
@@ -148,7 +159,7 @@ def _fingerprint(tree):
             points = tuple(tuple(round(v, 7) for v in coords(curve.GetPoint(a+(b-a)*i/8)))
                            for i in range(9))
             result.append((role, min(points, points[::-1])))
-    return _read_shell(tree, *_body_parameters(tree)), sorted(result)
+    return _read_shell(tree, *_body_parameters(tree, {})), sorted(result)
 
 
 @contextmanager
@@ -237,9 +248,7 @@ def measure_cone(doc, tree: TreeSnapshot, record: Record) -> Measurement:
     values = dict.fromkeys(saved)
     errors = {}
     try:
-        h, s, angle = _body_parameters(tree)
-        values.update(H=h, s=s)
-        shell = _read_shell(tree, h, s, angle)
+        shell = _read_shell(tree, *_body_parameters(tree, values))
         with _folded(doc, tree, record) as read:
             wall, lips = read(shell)
             values["D"], values["d"] = shell.dimensions(basis)

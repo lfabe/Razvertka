@@ -23,7 +23,8 @@ class ConeReaderTests(unittest.TestCase):
         self.contact = 0.
         self.seen = []
 
-    def body_parameters(self, tree):
+    def body_parameters(self, tree, values):
+        values.update(H=self.actual.height, s=self.actual.thickness)
         return self.actual.height, self.actual.thickness, self.actual.draft
 
     def measure(self):
@@ -150,6 +151,25 @@ class ConeReaderTests(unittest.TestCase):
         self.assertEqual((result.H, result.s), (390, 1.9))
         self.assertEqual(set(result.errors), {"D", "d", "L"})
         self.assertEqual(set(result.changes), {"H", "s"})
+
+    def test_invalid_body_field_keeps_other_live_dimensions(self):
+        for depth, thickness, draft, expected in [
+                (390., 1.9, 0., {"H": 390., "s": 1.9}),
+                (390., 1.9, RuntimeError("DraftValue"), {"H": 390., "s": 1.9}),
+                (0., 1.9, 15., {"s": 1.9}),
+                (390., None, 15., {"H": 390.})]:
+            with self.subTest(depth=depth, thickness=thickness, draft=draft):
+                body = NS(Direction=0, ThicknessDirection=True, DraftOutward=lambda side: True,
+                          KeepRadius=False, Depth=lambda side: depth, Thickness=thickness,
+                          DraftValue=Mock(side_effect=[draft]))
+                self.tree.roles = {"shell": body}
+                with patch.object(reader, "WindowsCom", return_value=NS(query=lambda obj, kind: obj)):
+                    result = reader.measure_cone(self.doc, self.tree, self.record)
+                self.assertEqual(set(result.changes), set(expected))
+                self.assertEqual(set(result.errors), {"D", "d", "H", "s", "L"} - expected.keys())
+                for field, value in expected.items():
+                    self.assertEqual(getattr(result, field), value)
+                self.assertFalse(result.complete)
 
     def test_worker_displays_changes_and_missing_width(self):
         args = ["edit", "100", "20", "10", self.record.instance, "5", "--probe", "V05"]
