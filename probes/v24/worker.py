@@ -1,4 +1,4 @@
-"""V02 connection, V03 disposable samples, V04 cone tree and manual link recovery."""
+"""V02 connection, V03 samples, V04 tree and link recovery, V05 live dimensions."""
 import argparse
 import configparser
 from dataclasses import asdict
@@ -39,7 +39,7 @@ def request_from_args(argv=None):
     parser.add_argument("--case", default=config.get("worker", "Case", fallback="A"))
     args = vars(parser.parse_args(argv))
     probe, case = args.pop("probe"), args.pop("case")
-    if probe not in ("V02", "V03", "V04") or case not in ("A", "B", "C", "missing", "corrupt"):
+    if probe not in ("V02", "V03", "V04", "V05") or case not in ("A", "B", "C", "missing", "corrupt"):
         parser.error("Неизвестный режим испытания или образец.")
     return Launch(**args), probe, case
 
@@ -111,6 +111,34 @@ def inspect_edit(session, record, report, display, ask):
         report("VERIFIED")
 
 
+def probe_dimensions(session, record, report, display):
+    from probes.v24.cone_reader import measure_cone
+
+    session.assert_current()
+    snapshot = tree.inspect_tree(session.document, record)
+    session.assert_current()
+    result = measure_cone(session.document, snapshot, record)
+    session.assert_current()
+    report("MEASURED" if result.complete else "PARTIAL", asdict(result))
+    basis = "внутренние" if result.basis == "inner" else "наружные"
+    state = "развёртка" if result.unfolded else "согнутая деталь"
+    lines = [f"V05 · {state} · {basis} диаметры"]
+    for field in ("D", "d", "H", "s", "L"):
+        value = getattr(result, field)
+        if value is None:
+            lines.append(f"{field} — не определено")
+            continue
+        number = f"{value:.3f}".rstrip("0").rstrip(".")
+        line = f"{field} = {number} мм"
+        if field in result.changes:
+            line += f" (было {result.changes[field][0]:g} мм)"
+        lines.append(line)
+    if not result.complete:
+        lines.extend(dict.fromkeys(result.errors.values()))
+        lines.append("Применение недоступно.")
+    display("\n".join(lines), not result.complete)
+
+
 def diagnose(request, report, display, probe="V02", ask=None):
     """Hold the original identity while the operator can switch tabs."""
     try:
@@ -118,7 +146,7 @@ def diagnose(request, report, display, probe="V02", ask=None):
             report("CONNECTED")
             name = session.document.Name if session.document is not None else "Без документа"
             display(f"Проверка связи · {name}", False)
-            deadline = time.monotonic() + (0 if probe == "V04" else 4)
+            deadline = time.monotonic() + (0 if probe in ("V04", "V05") else 4)
             while time.monotonic() < deadline:
                 time.sleep(0.2)
                 session.assert_current()
@@ -126,6 +154,9 @@ def diagnose(request, report, display, probe="V02", ask=None):
             session.assert_current()
             if request.mode == "edit":
                 record = storage.read_record(session.document)
+                if probe == "V05":
+                    probe_dimensions(session, record, report, display)
+                    return 0
                 if record is not None or probe == "V04":
                     inspect_edit(session, record, report, display, ask)
                     return 0
