@@ -78,6 +78,7 @@ class Session:
         self._backend = backend
         self._app = None
         self.document = None
+        self.expected_path = None  # Optional file constraint for an explicitly selected trial.
         self._identity = None
         self._closed = False
 

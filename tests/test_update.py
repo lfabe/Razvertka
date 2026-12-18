@@ -420,6 +420,31 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(report.call_args.args[0], "UPDATED")
             self.assertEqual(list(folder.iterdir()), [path])
 
+    def test_trial_save_as_before_lock_blocks_edit_and_repair(self):
+        api = self.model()
+        with TemporaryDirectory() as tmp, patch.object(worker, "RUNS", Path(tmp)):
+            folder = Path(tmp) / ("V08-" + api.record.instance)
+            folder.mkdir()
+            path = folder / "trial.m3d"
+            path.touch()
+            api.PathName = str(path)
+            original = worker.workflow.edit
+
+            def switch(*args, **kwargs):
+                api.PathName = str(Path(tmp) / "other.m3d")
+                return original(*args, **kwargs)
+
+            with patch.object(worker.workflow, "edit", switch), self.assertRaises(update.UpdateError) as error:
+                worker.probe_workflow(api.session, "edit", worker.Trial("B", api.record.instance), Mock(), Mock())
+            self.assertEqual(error.exception.code, "STALE_SNAPSHOT")
+            self.assertEqual(api.writes, [])
+            self.assertFalse(path.with_suffix(".in-progress").exists())
+            api.session.expected_path = path
+            with patch.object(update.tree, "anchor_repair") as anchor, self.assertRaises(update.UpdateError):
+                update.repair_record(api.session, api.record, replace(api.record, revision=2))
+            anchor.assert_not_called()
+            self.assertTrue(api.EnableTaskAccess)
+
     def test_failed_recovery_blocks_new_worker_on_same_file(self):
         api = self.model()
         api.undo_fails, api.fault = True, "cut"

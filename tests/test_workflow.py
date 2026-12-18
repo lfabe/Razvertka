@@ -210,6 +210,27 @@ class WorkflowTests(unittest.TestCase):
             edit.assert_not_called()
             self.assertFalse(path.with_suffix(".in-progress").exists())
 
+    def test_failed_selection_does_not_lock_trial(self):
+        record = sample()
+        self.session.document = self.doc
+        self.read.side_effect = lambda doc: record
+        missing = worker.tree.MissingRole("cut")
+        with TemporaryDirectory() as tmp, patch.object(worker, "RUNS", Path(tmp)), \
+                patch.object(workflow, "inspect", side_effect=missing), \
+                patch.object(worker.tree, "inspect_tree", side_effect=missing), \
+                patch.object(worker.tree, "repair_link", side_effect=[RuntimeError("selection"), None]) as repair:
+            path = Path(tmp) / ("V08-" + record.instance) / "trial.m3d"
+            path.parent.mkdir()
+            path.touch()
+            self.doc.PathName = str(path)
+            args = (self.session, "edit", worker.Trial("B", record.instance), Mock(), Mock(), lambda _: True)
+            with self.assertRaisesRegex(RuntimeError, "selection"):
+                worker.probe_workflow(*args)
+            self.assertFalse(path.with_suffix(".in-progress").exists())
+            worker.probe_workflow(*args)
+            self.assertEqual(repair.call_count, 2)
+            self.write.assert_not_called()
+
     def test_trial_rejects_copy_and_wrong_instance(self):
         record = sample()
         before = NS(record=record, measurement=NS(unfolded=True))

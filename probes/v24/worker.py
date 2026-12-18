@@ -210,8 +210,10 @@ def _trial_write(marker):
         if exc.code != "RECOVERY_UNVERIFIED":
             marker.unlink()
         raise
-    except (tree.GuardError, RecordError, storage.StorageError, SessionError):
-        # Once a group has been entered, errors are converted to UpdateError.
+    except Exception:
+        # Selection and COM queries can fail before the first write. The undo
+        # group converts any unverified rollback to UpdateError above. A process
+        # crash still leaves the marker in place.
         marker.unlink()
         raise
     marker.unlink()
@@ -224,6 +226,8 @@ def _guarded_edit(session, path, record, case, report, display, probe, ask=None)
     marker = path.with_suffix(".in-progress")
     if marker.exists():
         raise UpdateError("RECOVERY_UNVERIFIED", "Предыдущее изменение не подтверждено. Проверьте деталь.")
+    session.expected_path = path
+
     def check_path():
         session.assert_current()
         if Path(doc.PathName).resolve() != path:

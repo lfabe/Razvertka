@@ -1,6 +1,7 @@
 """Update one verified element without replacing or saving its document."""
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from razvertka.catalog import Element, prepare_inputs, trial_catalog
 from razvertka.kompas_v24 import storage, tree
@@ -103,6 +104,10 @@ def _exclusive(session):
         app.EnableTaskAccess = False
         if app.EnableTaskAccess:
             raise UpdateError("BUSY", "Не удалось ограничить ввод на время изменения.")
+        # Save As can keep the window and the COM object while changing the file.
+        expected = getattr(session, "expected_path", None)
+        if expected is not None and Path(doc.PathName).resolve() != expected:
+            raise UpdateError("STALE_SNAPSHOT", "Путь к документу изменился. Повторите проверку.")
         yield app, native
     finally:
         try:
