@@ -45,12 +45,35 @@ class SketchTests(unittest.TestCase):
         geo = NS(Arcs=NS(Count=4, Item=shuffled.__getitem__))
         params = B.next_record(sample()).parameters()
         with patch.object(cone_edit, "_sketch", return_value=nullcontext((None, geo))):
-            self.assertTrue(cone_edit._profile(NS(query=lambda obj, kind: obj), object(), params))
+            cone_edit._profile(NS(query=lambda obj, kind: obj), object(), params, Mock())
         for arc, target in zip(arcs, shell_profile(params)):
             arc.Update.assert_called_once_with()
             self.assertEqual((arc.Xc, arc.Yc), target["center"])
             self.assertEqual(arc.Radius, target["radius"])
             self.assertEqual(arc.Angle2, target["end_deg"])
+
+    def test_partial_sketch_failure_marks_first_write(self):
+        arcs = [NS(X1=a["start"][0], Y1=a["start"][1], X2=a["end"][0], Y2=a["end"][1],
+                   Xc=a["center"][0], Yc=a["center"][1], Radius=a["radius"], Direction=False,
+                   Angle1=a["start_deg"], Angle2=a["end_deg"], Update=Mock(return_value=True))
+                for a in shell_profile(Parameters())]
+        arcs[1].Update.side_effect = RuntimeError("second arc")
+        geo = NS(Arcs=NS(Count=4, Item=arcs.__getitem__))
+        mark = Mock()
+        com = NS(query=lambda obj, kind: obj)
+        with patch.object(cone_edit, "_sketch", return_value=nullcontext((None, geo))), \
+                self.assertRaisesRegex(RuntimeError, "second arc"):
+            cone_edit._profile(com, object(), B.next_record(sample()).parameters(), mark)
+        mark.assert_called_once()
+        spline = NS(SetNurbsParams=Mock(return_value=True), Update=Mock(side_effect=[True, False]))
+        geo = NS(Nurbses=NS(Count=3, Item=lambda i: spline), LineSegments=NS(Count=3))
+        com.client = Mock()
+        com.pc = NS(VT_ARRAY=1, VT_R8=2)
+        mark.reset_mock()
+        with patch.object(cone_edit, "_sketch", return_value=nullcontext((None, geo))), \
+                self.assertRaisesRegex(RuntimeError, "подрезки"):
+            cone_edit._trim(com, object(), [([1j], [1.])] * 3, [], mark)
+        mark.assert_called_once()
 
     def test_contour_uses_actual_radius_axes_and_mirror(self):
         p = B.next_record(sample()).parameters()
@@ -287,6 +310,33 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "RECOVERY_UNVERIFIED")
         self.assertNotIn("undo", api.writes)
 
+    def test_link_repair_failure_between_note_and_value(self):
+        api = self.model()
+        old = api.record
+        profile = Mock()
+
+        def finish():
+            api.old = old, api.live, api.foreign
+            return True
+        profile.EndEdit.side_effect = finish
+
+        def fail(doc, record):
+            self.assertTrue(doc.UndoContainer)
+            self.assertFalse(doc.EnableTaskAccess)
+            profile.EndEdit.assert_called_once()
+            doc.record = record
+            raise RuntimeError("Value")
+        with patch.object(update.storage, "resolve_roles", return_value={"profile": profile}), \
+                patch.object(update.storage, "write_record", fail), self.assertRaises(update.UpdateError) as ctx:
+            update.repair_record(api.session, old, replace(old, revision=2))
+        profile.BeginEdit.assert_called_once()
+        profile.EndEdit.assert_called_once()
+        self.assertEqual(ctx.exception.code, "RECOVERED")
+        self.assertEqual(api.record, old)
+        self.assertEqual(api.writes, ["undo"])
+        self.assertTrue(api.EnableTaskAccess)
+        self.assertFalse(api.UndoContainer)
+
     def test_untouched_group_does_not_undo_previous_step(self):
         api = self.model()
         before = update.capture(api.session)
@@ -360,6 +410,10 @@ class UpdateTests(unittest.TestCase):
                 worker.probe_update(api.session, "B", report, display)
             self.assertEqual(api.writes, [])
             api.PathName = str(path)
+            with patch.object(worker, "apply_edit", side_effect=worker.tree.GuardError("STALE", "tree")), \
+                    self.assertRaises(worker.tree.GuardError):
+                worker.probe_update(api.session, "B", report, display)
+            self.assertEqual(list(folder.iterdir()), [path])
             worker.probe_update(api.session, "B", report, display)
             self.assertEqual(api.record.revision, 2)
             self.assertEqual(report.call_args.args[0], "UPDATED")

@@ -144,55 +144,90 @@ def _apply(session, before, request):
         if (replace(candidate, revision=current.record.revision) == current.record
                 and not current.measurement.changes and current.measurement.unfolded == request.flat):
             return current
-        session.assert_current()
-        if native.UndoContainer or not native.EnableUndo or app.EnableTaskAccess:
-            raise UpdateError("BUSY", "Не подтверждены условия безопасного изменения.")
+        with _undo_group(session, app, native, current.record,
+                         lambda: _same(current, capture(session))) as mark:
+            cone_edit.change(session, current, params, request.flat, mark)
+            session.assert_current()
+            if not native.UndoContainer or app.EnableTaskAccess:
+                raise RuntimeError("Не подтверждена группа изменений.")
+            storage.write_record(current.document, candidate)
+            result = capture(session)
+            _check_result(current, result, candidate, request)
+        return result
 
-        written = False
-        closed_own_group = False
 
-        def mark():
-            nonlocal written
-            written = True
+def repair_record(session, old, candidate):
+    """The original role may be broken, so verify the old record without resolving it."""
+    if getattr(session, "recovery_unverified", False) is True:
+        raise _unverified(session)
+    session.assert_current()
+    doc = session.document
+    with _exclusive(session) as (app, native):
+        def unchanged():
+            return storage.read_record(doc) == old
 
+        if not unchanged():
+            raise UpdateError("STALE_SNAPSHOT", "Перед восстановлением связи запись изменилась.")
+        profile = storage.resolve_roles(doc, candidate)["profile"]
+        sketch = WindowsCom().query(profile, "ISketch")
+        with _undo_group(session, app, native, old, unchanged) as mark:
+            # On v24 neither AddVariable nor Note alone creates an undo step.
+            # Closing the unchanged profile records a full model snapshot (V07).
+            if sketch.BeginEdit() is None or not sketch.EndEdit():
+                raise RuntimeError("Не удалось зафиксировать исходное состояние эскиза.")
+            mark()
+            session.assert_current()
+            storage.write_record(doc, candidate)
+            tree.inspect_tree(doc, candidate)
+
+
+@contextmanager
+def _undo_group(session, app, native, old, restored):
+    session.assert_current()
+    if native.UndoContainer or not native.EnableUndo or app.EnableTaskAccess:
+        raise UpdateError("BUSY", "Не подтверждены условия безопасного изменения.")
+
+    written = False
+    closed_own_group = False
+
+    def mark():
+        nonlocal written
+        written = True
+
+    try:
+        native.UndoContainer = True
         try:
-            native.UndoContainer = True
-            try:
-                if not native.UndoContainer:
-                    raise RuntimeError("Не открыта группа изменений.")
-                cone_edit.change(session, current, params, request.flat, mark)
+            if not native.UndoContainer:
+                raise RuntimeError("Не открыта группа изменений.")
+            yield mark
+            session.assert_current()
+            if not written:
+                raise RuntimeError("Не подтверждена запись в группу изменений.")
+        finally:
+            owned = native.UndoContainer and native.EnableUndo and not app.EnableTaskAccess
+            native.UndoContainer = False
+            closed_own_group = owned and not native.UndoContainer
+        if not closed_own_group:
+            raise RuntimeError("Не подтверждено закрытие группы изменений.")
+    except Exception as failure:
+        try:
+            session.assert_current()
+            if (not closed_own_group or native.UndoContainer or not native.EnableUndo
+                    or app.EnableTaskAccess):
+                raise RuntimeError("Утрачены условия безопасной отмены.")
+            if written:
+                if not app.IsKompasCommandEnable(UNDO):
+                    raise RuntimeError("КОМПАС отказал в отмене.")
+                # v24 returns False even after a successful synchronous undo.
+                # Never retry it. Verify redo availability and the full snapshot below.
+                app.ExecuteKompasCommand(UNDO, False)
                 session.assert_current()
-                if not written or not native.UndoContainer or app.EnableTaskAccess:
-                    raise RuntimeError("Не подтверждена группа изменений.")
-                storage.write_record(current.document, candidate)
-                result = capture(session)
-                _check_result(current, result, candidate, request)
-            finally:
-                owned = native.UndoContainer and native.EnableUndo and not app.EnableTaskAccess
-                native.UndoContainer = False
-                closed_own_group = owned and not native.UndoContainer
-            if not closed_own_group:
-                raise RuntimeError("Не подтверждено закрытие группы изменений.")
-            return result
-        except Exception as failure:
-            try:
-                session.assert_current()
-                if (not closed_own_group or native.UndoContainer or not native.EnableUndo
-                        or app.EnableTaskAccess):
-                    raise RuntimeError("Утрачены условия безопасной отмены.")
-                if written:
-                    if not app.IsKompasCommandEnable(UNDO):
-                        raise RuntimeError("КОМПАС отказал в отмене.")
-                    # v24 returns False even after a successful synchronous undo.
-                    # Never retry it. Verify redo availability and the full snapshot below.
-                    app.ExecuteKompasCommand(UNDO, False)
-                    session.assert_current()
-                    if not app.IsKompasCommandEnable(UNDO + 1):
-                        raise RuntimeError("Не подтверждён переход к повтору.")
-                    if storage.read_record(current.document) != current.record:
-                        raise RuntimeError("Отмена не восстановила исходную запись.")
-                if not _same(current, capture(session)):
-                    raise RuntimeError("После отмены исходная деталь не подтверждена.")
-            except Exception as recovery:
-                raise _unverified(session) from recovery
-            raise UpdateError("RECOVERED", f"Изменение отменено. Исходная деталь проверена. {failure}") from failure
+                if not app.IsKompasCommandEnable(UNDO + 1):
+                    raise RuntimeError("Не подтверждён переход к повтору.")
+                if storage.read_record(session.document) != old:
+                    raise RuntimeError("Отмена не восстановила исходную запись.")
+            if not restored():
+                raise RuntimeError("После отмены исходная деталь не подтверждена.")
+        except Exception as recovery:
+            raise _unverified(session) from recovery
+        raise UpdateError("RECOVERED", f"Изменение отменено. Исходная деталь проверена. {failure}") from failure

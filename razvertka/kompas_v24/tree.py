@@ -258,5 +258,6 @@ def repair_link(session, record, role, confirm):
         return None
     _require(proposed() == first, "Выбор изменился. Повторите команду.")
     session.assert_current()
-    storage.write_record(doc, first[0])
+    from razvertka.kompas_v24.update import repair_record
+    repair_record(session, record, first[0])
     return first[0]

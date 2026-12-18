@@ -172,6 +172,10 @@ def probe_update(session, case, report, display):
         if exc.code != "RECOVERY_UNVERIFIED":
             marker.unlink()
         raise
+    except (tree.GuardError, RecordError, storage.StorageError, SessionError):
+        # Once a group has been entered, errors are converted to UpdateError.
+        marker.unlink()
+        raise
     marker.unlink()
     issues = result.tree.issues
     report("UPDATED", dict(revision=result.record.revision, measurement=asdict(result.measurement),

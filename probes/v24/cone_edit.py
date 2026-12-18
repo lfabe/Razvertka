@@ -20,7 +20,7 @@ def _sketch(com, obj):
         checked(sketch.EndEdit(), "Завершение эскиза")
 
 
-def _profile(com, obj, p):
+def _profile(com, obj, p, mark):
     # Match the four arcs by connectivity, independent of their collection order.
     with _sketch(com, obj) as (_, geo):
         checked(geo.Arcs.Count == 4, "Четыре дуги профиля")
@@ -37,7 +37,6 @@ def _profile(com, obj, p):
             point = arc.X2, arc.Y2
             ordered.append(arc)
             arcs.remove(arc)
-        changed = False
         for arc, spec in zip(ordered, shell_profile(p)):
             old = (arc.Xc, arc.Yc, arc.Radius, arc.Angle1, arc.Angle2)
             new = (*spec["center"], spec["radius"], spec["start_deg"], spec["end_deg"])
@@ -46,8 +45,7 @@ def _profile(com, obj, p):
             arc.Xc, arc.Yc, arc.Radius, arc.Angle1, arc.Angle2 = new
             arc.Direction = False
             checked(com.query(arc, "IDrawingObject").Update(), "Изменение дуги профиля")
-            changed = True
-    return changed
+            mark()
 
 
 def _lip(com, part, p):
@@ -102,7 +100,7 @@ def _contour(com, sketch, lip, transition, p):
     return [([local(z) for z in poles], w) for poles, w in curves], list(map(local, border))
 
 
-def _trim(com, obj, curves, border):
+def _trim(com, obj, curves, border, mark):
     def array(seq):
         return com.client.VARIANT(com.pc.VT_ARRAY | com.pc.VT_R8, seq)
 
@@ -116,6 +114,7 @@ def _trim(com, obj, curves, border):
             knots = [0.]*order + [1.]*order
             checked(spline.SetNurbsParams(array(xy), array(weights), array(knots), order, False)
                     and spline.Update(), "Изменение подрезки")
+            mark()
         for i, (a, b) in enumerate(zip(border, border[1:])):
             line = com.query(geo.LineSegments.Item(i), "ILineSegment")
             target = a.real, a.imag, b.real, b.imag
@@ -172,8 +171,7 @@ def change(session, snapshot, p, flat, mark):
         params.Unfold = False
         checked(not params.Unfold, "Сворачивание исходной детали")
         mark()
-    if _profile(com, roles["profile"], p):
-        mark()
+    _profile(com, roles["profile"], p, mark)
     session.assert_current()
     body = q(roles["shell"], "ISheetMetalBody")
     ruled = q(body, "ISheetMetalRuledShell")
@@ -195,6 +193,5 @@ def change(session, snapshot, p, flat, mark):
     finally:
         history.RollBackFeature = original
     session.assert_current()
-    _trim(com, roles["trimSketch"], curves, border)
-    mark()
+    _trim(com, roles["trimSketch"], curves, border, mark)
     return _verify(com, session, snapshot.record, part, params, p, flat)

@@ -211,7 +211,7 @@ class TreeTests(unittest.TestCase):
                 patch.object(tree.storage, "read_record", return_value=record), \
                 patch.object(tree.storage, "resolve_roles", return_value=api.roles), \
                 patch.object(tree.storage, "feature_ids", return_value={"cut": "new-link"}), \
-                patch.object(tree.storage, "write_record") as write:
+                patch("razvertka.kompas_v24.update.repair_record") as write:
             com.return_value.query.side_effect = lambda o, i: o
             api.part.SelectionManager = Mock(SelectedObjects=obj)
             prompt = Mock(return_value=False)
@@ -232,7 +232,7 @@ class TreeTests(unittest.TestCase):
             updated = tree.repair_link(session, record, "cut", lambda text: True)
             self.assertEqual(updated.features["cut"], "new-link")
             self.assertEqual(updated.revision, 2)
-            write.assert_called_once_with(api.part, updated)
+            write.assert_called_once_with(session, record, updated)
 
     def test_worker_offers_manual_recovery_without_auto_binding(self):
         api = Cone()
