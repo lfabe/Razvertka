@@ -6,6 +6,7 @@ from razvertka.record import Record, decode, encode
 
 NAME = "Razvertka"
 KEY = "record"
+REVISION = "RZVrevision"
 
 
 class StorageError(RuntimeError):
@@ -35,13 +36,31 @@ def _read(store):
     return decode(raw)
 
 
+def _revision_variable(part):
+    from ruled_lap_v24 import WindowsCom
+
+    return WindowsCom().query(part, "IFeature7").Variable(False, False, REVISION)
+
+
+def _current(part, store):
+    base = _read(store)
+    variable = _revision_variable(part)
+    if variable is None:
+        return base, None
+    current = decode(variable.Note)
+    if (current.instance != base.instance or current.revision <= base.revision
+            or current.revision != variable.Value):
+        raise StorageError("Переменная RZVrevision не соответствует исходной записи детали.")
+    return current, variable
+
+
 def read_record(doc) -> Optional[Record]:
     part, _ = _context(doc)
     group = doc.UserDataStoragesMng.Item(part)
     if group is None:
         return None
     store = group.Item(NAME)
-    return None if store is None else _read(store)
+    return None if store is None else _current(part, store)[0]
 
 
 def feature_ids(doc, objects):
@@ -81,9 +100,16 @@ def write_record(doc, record: Record) -> None:
         if store is None or store.AddObject("", raw, KEY) < 0:
             raise StorageError("Не удалось записать параметры в деталь.")
     else:
-        old = _read(store)
+        old, variable = _current(part, store)
         if old.instance != record.instance or record.revision != old.revision + 1:
             raise StorageError("Изменился экземпляр или ревизия детали.")
-        store.SetObject("", KEY, raw, KEY)
+        # Repeated undo/redo of SetObject loses the named storage on v24.
+        # Leave the original record intact. Undo of AddVariable restores it.
+        if variable is None:
+            if not part.IsVariableNameValid(REVISION) or part.AddVariable(REVISION, record.revision, raw) is None:
+                raise StorageError("Не удалось создать переменную ревизии детали.")
+        else:
+            variable.Note = raw
+            variable.Value = record.revision
     if read_record(doc) != record:
         raise StorageError("Контрольное чтение параметров не совпало с записью.")

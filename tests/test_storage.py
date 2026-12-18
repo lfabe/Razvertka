@@ -14,10 +14,14 @@ from tests.test_record import sample
 
 class StorageTests(unittest.TestCase):
     def setUp(self):
+        self.revision = None
+        lookup = patch.object(storage, "_revision_variable", side_effect=lambda part: self.revision)
+        lookup.start()
+        self.addCleanup(lookup.stop)
         self.mgr = Mock()
         self.mgr.Item.return_value = None
         self.doc = SimpleNamespace(UserDataStoragesMng=self.mgr, ReadOnly=False, DocumentType=4)
-        self.part = object()
+        self.part = Mock()
         self.ids = Mock()
         self.ids.FindObjectById.side_effect = lambda key, parent: key
         self.ids.GetObjectId.side_effect = lambda obj, parent: obj
@@ -76,10 +80,30 @@ class StorageTests(unittest.TestCase):
         store.SetObject.assert_not_called()
         with self.assertRaises(storage.StorageError):
             storage.write_record(self.doc, updated)
-        store.GetObject.side_effect = [("record", encode(record), 0), ("record", encode(updated), 0)]
-        store.SetObject.return_value = 0
+        def add(name, value, note):
+            self.revision = SimpleNamespace(Value=value, Note=note)
+            return self.revision
+        self.part.AddVariable.side_effect = add
         storage.write_record(self.doc, updated)
-        store.SetObject.assert_called_with("", "record", encode(updated), "record")
+        self.assertEqual(storage.read_record(self.doc), updated)
+        third = replace(updated, revision=3)
+        storage.write_record(self.doc, third)
+        self.assertEqual(storage.read_record(self.doc), third)
+        store.SetObject.assert_not_called()
+        self.revision = None
+        self.assertEqual(storage.read_record(self.doc), record)
+
+    def test_unrelated_or_damaged_variable_cannot_override_or_be_overwritten(self):
+        record = sample()
+        self.mgr.Item.return_value = Mock()
+        store = self.mgr.Item.return_value.Item.return_value
+        store.GetObject.return_value = ("record", encode(record), 0)
+        for raw in ("not JSON", encode(replace(sample(), revision=2)), encode(record)):
+            self.revision = SimpleNamespace(Value=2, Note=raw)
+            with self.assertRaises((RecordError, storage.StorageError)):
+                storage.write_record(self.doc, replace(record, revision=2))
+            self.assertEqual(self.revision.Note, raw)
+        store.SetObject.assert_not_called()
 
     def test_corrupt_storage_never_overwritten(self):
         group = self.mgr.Item.return_value = Mock()

@@ -1,4 +1,4 @@
-"""V02 connection, V03 samples, V04 tree and link recovery, V05 live dimensions."""
+"""V02 connection, V03 samples, V04 tree, V05 dimensions and V06 trial update."""
 import argparse
 import configparser
 from dataclasses import asdict
@@ -9,10 +9,13 @@ from uuid import UUID
 
 from razvertka.kompas_v24.session import Launch, SessionError, connect
 from razvertka.kompas_v24 import storage, tree
+from razvertka.kompas_v24.update import EditRequest, UpdateError, apply_edit, capture
 from razvertka.record import RecordError
 
 
 RUNS = Path(__file__).resolve().parents[2] / "build" / "stage1" / "runs"
+# V07 verified on v24.0.7.2919. V06 remains restricted to marked test copies.
+UPDATES_VERIFIED = True
 MESSAGES = {
     "BUSY": "В этом экземпляре КОМПАСа уже идёт проверка.",
     "WRONG_PROCESS": "Помощник подключился к другому экземпляру КОМПАСа.",
@@ -39,7 +42,10 @@ def request_from_args(argv=None):
     parser.add_argument("--case", default=config.get("worker", "Case", fallback="A"))
     args = vars(parser.parse_args(argv))
     probe, case = args.pop("probe"), args.pop("case")
-    if probe not in ("V02", "V03", "V04", "V05") or case not in ("A", "B", "C", "missing", "corrupt"):
+    if probe == "V06":
+        if args["mode"] != "edit" or case not in ("A", "B", "C"):
+            parser.error("Для V06 требуется команда изменения и образец A, B или C.")
+    elif probe not in ("V02", "V03", "V04", "V05") or case not in ("A", "B", "C", "missing", "corrupt"):
         parser.error("Неизвестный режим испытания или образец.")
     return Launch(**args), probe, case
 
@@ -139,20 +145,61 @@ def probe_dimensions(session, record, report, display):
     display("\n".join(lines), not result.complete)
 
 
-def diagnose(request, report, display, probe="V02", ask=None):
+def probe_update(session, case, report, display):
+    from probes.v24.fixture import CASES
+
+    if not UPDATES_VERIFIED:
+        raise UpdateError("UPDATE_DISABLED", "Изменение отключено до подтверждения штатной отмены и повтора V07.")
+    session.assert_current()
+    doc = session.document
+    path = Path(doc.PathName).resolve()
+    record = storage.read_record(doc)
+    if (record is None or path.parent.parent != RUNS.resolve() or not path.is_file()
+            or path.parent.name != "V06-" + record.instance or path.suffix.lower() != ".m3d"):
+        raise UpdateError("NOT_TRIAL", "Для V06 нужна отдельная испытательная копия.")
+    marker = path.with_suffix(".in-progress")
+    if marker.exists():
+        raise UpdateError("RECOVERY_UNVERIFIED", "Предыдущее изменение не подтверждено. Проверьте деталь.")
+    before = capture(session)
+    request = EditRequest(*CASES[case], flat=before.measurement.unfolded)
+    session.assert_current()
+    if before.record != record or Path(doc.PathName).resolve() != path:
+        raise UpdateError("STALE_SNAPSHOT", "Документ изменился. Повторите проверку.")
+    marker.touch(exist_ok=False)
+    try:
+        result = apply_edit(session, before, request)
+    except UpdateError as exc:
+        if exc.code != "RECOVERY_UNVERIFIED":
+            marker.unlink()
+        raise
+    marker.unlink()
+    issues = result.tree.issues
+    report("UPDATED", dict(revision=result.record.revision, measurement=asdict(result.measurement),
+                           issues=[(x.reference, x.error) for x in issues]))
+    message = [f"V06 · Ревизия {result.record.revision}. Файл не сохранён."]
+    for x in issues:
+        reason = "объекты не пересекаются (32)" if x.error == 32 else f"ошибка КОМПАСа {x.error}"
+        message.append(f"«{x.name}» — {reason}")
+    display("\n".join(message), bool(issues))
+
+
+def diagnose(request, report, display, probe="V02", ask=None, case="A"):
     """Hold the original identity while the operator can switch tabs."""
     try:
         with connect(request) as session:
             report("CONNECTED")
             name = session.document.Name if session.document is not None else "Без документа"
             display(f"Проверка связи · {name}", False)
-            deadline = time.monotonic() + (0 if probe in ("V04", "V05") else 4)
+            deadline = time.monotonic() + (0 if probe in ("V04", "V05", "V06") else 4)
             while time.monotonic() < deadline:
                 time.sleep(0.2)
                 session.assert_current()
                 display(None, False)
             session.assert_current()
             if request.mode == "edit":
+                if probe == "V06":
+                    probe_update(session, case, report, display)
+                    return 0
                 record = storage.read_record(session.document)
                 if probe == "V05":
                     probe_dimensions(session, record, report, display)
@@ -162,7 +209,7 @@ def diagnose(request, report, display, probe="V02", ask=None):
                     return 0
             report("OK")
             return 0
-    except (tree.GuardError, RecordError, storage.StorageError) as exc:
+    except (tree.GuardError, RecordError, storage.StorageError, UpdateError) as exc:
         report(getattr(exc, "code", "UNVERIFIED_TREE"), str(exc))
         display(str(exc), True)
         return 1
@@ -216,7 +263,7 @@ def main():
             if probe == "V03":
                 result = probe_storage(request, case, report, display)
             else:
-                result = diagnose(request, report, display, probe, ask)
+                result = diagnose(request, report, display, probe, ask, case)
             if result or last_status != "OK":
                 root.after(6000, root.quit)
                 root.mainloop()
