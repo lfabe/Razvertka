@@ -16,12 +16,17 @@ class CylinderGeometry:
     lap: float = 6.
 
     def __post_init__(self):
-        if not all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in vars(self).values()):
+        if not all(type(x) in (int, float) and math.isfinite(x) and x > 0
+                   for x in (self.diameter, self.height, self.thickness, self.lap)):
             raise ValueError("Введите положительные размеры цилиндра в миллиметрах.")
         if self.thickness >= self.diameter * (1 - math.cos(math.atan(self.q))):
             raise ValueError("Для перехода у шва увеличьте диаметр или уменьшите толщину.")
         if self.lap >= math.pi * self.diameter / 8:
             raise ValueError(f"Задайте нахлёст меньше {math.pi*self.diameter/8:.6g} мм.")
+
+    @property
+    def stock(self):
+        return self.height
 
     @property
     def q(self):

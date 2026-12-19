@@ -60,6 +60,24 @@ def read_arcs(arcs, values, basis):
     return p
 
 
+def shell_arcs(com, snapshot, values):
+    body = com.query(snapshot.roles["shell"], "ISheetMetalBody")
+    ruled = com.query(body, "ISheetMetalRuledShell")
+    _require(body.Direction == 0 and body.ThicknessDirection and
+             abs(ruled.DraftValue(True)) < 1e-9 and not ruled.UseSegmentation,
+             "Проверьте направление и нулевой уклон обечайки.")
+    _require(body.UnfoldType == 0 and abs(body.BendCoefficient - .5) < 1e-9,
+             "Требуется коэффициент нейтрального слоя 0,50.")
+    values["H"] = body.Depth(True)
+    values["s"] = body.Thickness
+    profile = com.query(snapshot.roles["profile"], "IFeature7")
+    edges = model_objects(com, profile, 7, "IEdge")
+    _require(len(edges) == 4 and all(e.IsSketchEdge and e.IsArc for e in edges),
+             "Не подтверждены четыре дуги профиля.")
+    return [(coords(e.MathCurve.GetCentre()), e.MathCurve.Radius, e.GetLength(1),
+             [coords(e.GetPoint(side)) for side in (True, False)]) for e in edges]
+
+
 def measure(snapshot, record):
     basis = record.input["basis"]
     saved = dict(record.input, L=record.seam["width"])
@@ -67,21 +85,7 @@ def measure(snapshot, record):
     errors = {}
     try:
         com = WindowsCom()
-        body = com.query(snapshot.roles["shell"], "ISheetMetalBody")
-        ruled = com.query(body, "ISheetMetalRuledShell")
-        _require(body.Direction == 0 and body.ThicknessDirection and
-                 abs(ruled.DraftValue(True)) < 1e-9 and not ruled.UseSegmentation,
-                 "Проверьте направление и нулевой уклон обечайки.")
-        _require(body.UnfoldType == 0 and abs(body.BendCoefficient - .5) < 1e-9,
-                 "Требуется коэффициент нейтрального слоя 0,50.")
-        values["H"] = body.Depth(True)
-        values["s"] = body.Thickness
-        profile = com.query(snapshot.roles["profile"], "IFeature7")
-        edges = model_objects(com, profile, 7, "IEdge")
-        _require(len(edges) == 4 and all(e.IsSketchEdge and e.IsArc for e in edges),
-                 "Не подтверждены четыре дуги профиля.")
-        arcs = [(coords(e.MathCurve.GetCentre()), e.MathCurve.Radius, e.GetLength(1),
-                 [coords(e.GetPoint(side)) for side in (True, False)]) for e in edges]
+        arcs = shell_arcs(com, snapshot, values)
         read_arcs(arcs, values, basis)
     except Exception as exc:
         reason = str(exc) or "Не удалось прочитать цилиндр."

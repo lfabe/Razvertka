@@ -417,6 +417,12 @@ class WindowsCom:
             # Face the plane tangent to the seam.
             a, b = 1/p.s, p.k/p.s
             axes = [0,1,0,0, -b,0,a,0, a,0,b,0]
+            if getattr(p, "seam_angle", 0):
+                angle = math.radians(p.seam_angle)
+                c, s = math.cos(angle), math.sin(angle)
+                for i in (0, 4, 8):
+                    x, y = axes[i:i+2]
+                    axes[i:i+2] = [x*c-y*s, x*s+y*c]
         else:
             x = .57
             z = math.sqrt(1-x*x)

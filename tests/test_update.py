@@ -124,6 +124,8 @@ class Model:
         self.live = Measurement(320, 100, 400, 2, 6, "outer", False,
                                 {"D": (300, 320), "d": (80, 100)}, {})
         self.roles = {k: NS(Reference=i) for i, k in enumerate(TYPES, 1)}
+        self.roles["profile"].BeginEdit = Mock()
+        self.roles["profile"].EndEdit = Mock(return_value=True)
         self.foreign = []
         self.writes = []
         self.Application = self
@@ -238,6 +240,12 @@ class UpdateTests(unittest.TestCase):
         api = self.model()
         api.live = replace(api.live, D=300, d=80, changes={}, unfolded=True)
         a = update.capture(api.session)
+        snapshots = []
+        def snapshot():
+            self.assertTrue(api.UndoContainer)
+            snapshots.append(api.record.revision)
+            return True
+        api.roles["profile"].EndEdit.side_effect = snapshot
         b = update.apply_edit(api.session, a, B)
         returned = update.apply_edit(api.session, b, EditRequest("outer", 300, 80, 400, 2, 6, True))
         self.assertEqual([s.record.revision for s in (a, b, returned)], [1, 2, 3])
@@ -245,6 +253,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(returned.measurement, a.measurement)
         self.assertIs(returned.document, a.document)
         self.assertEqual(returned.roles, a.roles)
+        self.assertEqual(snapshots, [2, 3])
 
     def test_native_undo_disabled_is_preserved(self):
         api = self.model()
@@ -387,7 +396,9 @@ class UpdateTests(unittest.TestCase):
         api.foreign = [Feature(25, 77, "Отверстие", False, True, 0, None),
                        Feature(26, 26, "Вырез", True, False, 5, None)]
         before = update.capture(api.session)
-        result = update.apply_edit(api.session, before, B)
+        with patch.object(update.tree, "highlight_issues") as highlight:
+            result = update.apply_edit(api.session, before, B)
+            highlight.assert_called_once_with(api, result.tree)
         self.assertEqual(result.record.instance, before.record.instance)
         self.assertEqual(result.record.revision, 2)
         self.assertEqual(result.measurement.L, 12)

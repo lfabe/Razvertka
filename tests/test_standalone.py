@@ -26,7 +26,8 @@ class StandaloneTests(unittest.TestCase):
         dependencies = {"python312.dll", "pythoncom312.dll", "pywintypes312.dll",
                         "tcl86t.dll", "tk86t.dll"}
         modules = {"cone_dialog", "razvertka.ui.window", "razvertka.elements.cylinder_01.model",
-                   "razvertka.elements.cylinder_01.form"}
+                   "razvertka.elements.cylinder_01.form", "razvertka.elements.cylinder_02.form",
+                   "razvertka.elements.cylinder_02.model", "razvertka.elements.cylinder_02.reader"}
         check_runtime(dependencies, modules)
         for missing in dependencies:
             with self.assertRaisesRegex(ValueError, missing):
@@ -35,6 +36,9 @@ class StandaloneTests(unittest.TestCase):
             check_runtime(dependencies, modules - {"cone_dialog"})
         with self.assertRaisesRegex(ValueError, "cylinder_01"):
             check_runtime(dependencies, modules - {"razvertka.elements.cylinder_01.model"})
+        for name in ("form", "model", "reader"):
+            with self.assertRaisesRegex(ValueError, "cylinder_02"):
+                check_runtime(dependencies, modules - {"razvertka.elements.cylinder_02."+name})
 
     @unittest.skipUnless(sys.platform == "win32" and sys.version_info[:2] == (3, 12),
                          "Windows MSI build environment")

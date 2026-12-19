@@ -27,7 +27,7 @@ class PipeForm:
             self.inputs["basis"] = measurement.basis
             notes = []
             if measurement.changes:
-                changed = [f"{key}   {number(old)} → {number(new)} мм"
+                changed = [f"{key}   {number(old)} → {number(new)}{'°' if key in ('A', 'B') else ' мм'}"
                            for key, (old, new) in measurement.changes.items()]
                 notes.append("Изменено в модели   " + "    ·    ".join(changed))
             for key, reason in measurement.errors.items():
@@ -66,7 +66,7 @@ class PipeControls:
             button.pack(side="left", padx=(14, 0))
             if not page.complete:
                 button.state(["disabled"])
-        ttk.Label(basis, text="Размеры в мм", style="Muted.TLabel").pack(side="right")
+        ttk.Label(basis, text=getattr(page, "units", "Размеры в мм"), style="Muted.TLabel").pack(side="right")
         self.canvas = tk.Canvas(parent, width=274, height=254, bg="#eef5fa", highlightthickness=0)
         self.canvas.grid(row=1, column=0, sticky="nsew", padx=(0, 22))
         self.canvas.bind("<Configure>", self.draw)

@@ -8,6 +8,7 @@ from ruled_lap_v24 import WindowsCom
 
 
 SHELL_TYPES = dict(profile=5, shell=545)
+OBLIQUE_TYPES = dict(SHELL_TYPES, slopeSketch=5, slopeCut=26)
 TYPES = dict(SHELL_TYPES, unbend=536, trimSketch=5, cut=78, rebend=537)
 DEFAULTS = (1, 2, 3, 4, 71, 72, 73)
 TOPOLOGY = (6, 7, 8)
@@ -22,6 +23,7 @@ class GuardError(RuntimeError):
 
 
 ROLE_NAMES = dict(profile="профиль обечайки", shell="обечайка", unbend="разгибание",
+                  slopeSketch="эскиз косого среза", slopeCut="косой срез",
                   trimSketch="эскиз подрезки", cut="вырез нахлёста", rebend="сгибание")
 
 
@@ -72,7 +74,10 @@ def _items(value):
 
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
-    return SHELL_TYPES if record.features.keys() == SHELL_TYPES.keys() else TYPES
+    for schema in (SHELL_TYPES, OBLIQUE_TYPES, TYPES):
+        if record.features.keys() == schema.keys():
+            return schema
+    raise GuardError("UNVERIFIED_TREE", "Неизвестная схема связей детали.")
 
 
 def inspect_tree(doc, record: Record) -> TreeSnapshot:
@@ -180,11 +185,18 @@ def _inspect(doc, roles, required):
     sheet_nodes = tuple(node for k, node in features.items() if k in sheet)
 
     expected = {ids["profile"]: {origin, defaults[1]}, shell: {ids["profile"]}}
-    sketches = {"profile": 4}
+    sketches = {"profile": (4, 12)}
+    if "slopeCut" in required:
+        expected.update({ids["slopeSketch"]: {origin, defaults[2]},
+                         ids["slopeCut"]: {ids["slopeSketch"]}})
+        sketches["slopeSketch"] = (4, 8)
+        cutter = q(roles["slopeCut"], "ICutExtrusion")
+        _require(ref(cutter.Sketch) == ids["slopeSketch"] and not cutter.Cut and cutter.Direction == 2,
+                 "Изменён эскиз или направление косого среза.")
     if "cut" in required:
         expected.update({ids["trimSketch"]: {origin, shell}, ids["cut"]: {ids["trimSketch"]},
                          ids["unbend"]: {shell}, ids["rebend"]: {shell}})
-        sketches["trimSketch"] = 6
+        sketches["trimSketch"] = (6, 12)
     expected.update({k: {shell} for k in bends | unfolds})
     for key, sources in expected.items():
         _require(parents[key] == sources and all(key in children[p] for p in sources),
@@ -202,9 +214,9 @@ def _inspect(doc, roles, required):
     counts = Counter()
     for kind, obj in topology.values():
         counts[ref(obj.Owner), kind] += 1
-    for name, edges in sketches.items():
+    for name, (edges, vertices) in sketches.items():
         key = ids[name]
-        _require([counts[key, i] for i in TOPOLOGY] == [0, edges, 12],
+        _require([counts[key, i] for i in TOPOLOGY] == [0, edges, vertices],
                  "Изменён состав геометрии собственного эскиза.")
 
     names = {v: k for k, v in ids.items()}
@@ -241,12 +253,15 @@ def rebuild_and_inspect(session, record):
 
 
 def anchor_repair(doc, candidate, query):
+    snapshot_profile(storage.resolve_roles(doc, candidate)["profile"], query)
+
+
+def snapshot_profile(profile, query):
     # On v24 neither AddVariable nor Note alone creates an undo step.
     # Closing the unchanged profile records a full model snapshot (V07).
-    profile = storage.resolve_roles(doc, candidate)["profile"]
     sketch = query(profile, "ISketch")
     if sketch.BeginEdit() is None or not sketch.EndEdit():
-        raise RuntimeError("Не удалось зафиксировать исходное состояние эскиза.")
+        raise RuntimeError("Не удалось зафиксировать состояние эскиза для отмены и повтора.")
 
 
 def repair_link(session, record, role, confirm):

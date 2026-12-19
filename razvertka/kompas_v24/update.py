@@ -172,8 +172,13 @@ def _apply(session, before, request, catalog):
             if not native.UndoContainer or app.EnableTaskAccess:
                 raise RuntimeError("Не подтверждена группа изменений.")
             storage.write_record(current.document, candidate, catalog=catalog)
+            # v24 redo can otherwise restore geometry without AddVariable or Note.
+            if "profile" in roles:
+                tree.snapshot_profile(roles["profile"], WindowsCom().query)
             result = capture(session, catalog=catalog)
             _check_result(current, result, candidate, request, params, refs)
+            # Closing the sketch clears the selection made by a rebuild.
+            tree.highlight_issues(result.document, result.tree)
         return result
 
 
@@ -194,6 +199,7 @@ def repair_record(session, old, candidate):
             mark()
             session.assert_current()
             storage.write_record(doc, candidate)
+            tree.anchor_repair(doc, candidate, WindowsCom().query)
             tree.inspect_tree(doc, candidate)
 
 

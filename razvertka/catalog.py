@@ -67,10 +67,12 @@ class Catalog:
 def application_catalog() -> Catalog:
     from razvertka.elements.cone_02.adapter import Cone
     from razvertka.elements.cylinder_01.adapter import Cylinder
+    from razvertka.elements.cylinder_02.adapter import ObliqueCylinder
 
     catalog = Catalog()
     catalog.register(Cone())
     catalog.register(Cylinder())
+    catalog.register(ObliqueCylinder())
     return catalog
 
 

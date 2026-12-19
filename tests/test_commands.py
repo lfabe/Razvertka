@@ -100,7 +100,7 @@ class CommandsTests(unittest.TestCase):
         self.assertEqual(self.run_command("create").code, "CANCELLED")
         prompt = self.ask.call_args.args[1]
         self.assertFalse(prompt.edit)
-        self.assertEqual([page.key for page in prompt.pages], ["cone.02", "cylinder.01"])
+        self.assertEqual([page.key for page in prompt.pages], ["cone.02", "cylinder.01", "cylinder.02"])
         data = prompt.pages[0].inputs
         self.assertEqual(data, dict(basis="outer", D=300, d=80, H=400, s=2, L=6))
         self.create.assert_not_called()

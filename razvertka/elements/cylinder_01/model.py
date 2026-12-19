@@ -42,7 +42,7 @@ def check_blank(com, part, p):
             "Длина, высота или толщина развёртки цилиндра")
 
 
-def _create(com, part, container, p):
+def create_shell(com, part, container, p):
     q = com.query
     sketch = sketch_profile(com, q(part, "IModelContainer"), part.DefaultObject(1),
                             sketch_arcs(p.profile()), "Профиль цилиндра")
@@ -55,7 +55,7 @@ def _create(com, part, container, p):
     body.Thickness, body.ThicknessDirection = p.thickness, True
     body.UnfoldType, body.BendCoefficient = 0, .5
     shell.RuledBorder, shell.UseSegmentation = 1, False
-    body.SetDepth(True, p.height)
+    body.SetDepth(True, p.stock)
     shell.SetDraftValue(True, 0.)
     shell.SetDraftOutward(True, True)
     shell.KeepRadius = False
@@ -63,7 +63,7 @@ def _create(com, part, container, p):
     return {"profile": q(sketch, "IModelObject"), "shell": model}
 
 
-def _change(com, context, p, roles, unfold):
+def change_shell(com, context, p, roles, unfold):
     if unfold.Unfold:
         unfold.Unfold = False
         checked(not unfold.Unfold, "Сворачивание цилиндра")
@@ -74,11 +74,10 @@ def _change(com, context, p, roles, unfold):
     context.mark()
     context.session.assert_current()
     body = com.query(roles["shell"], "ISheetMetalBody")
-    if abs(body.Depth(True)-p.height) > 1e-9 or abs(body.Thickness-p.thickness) > 1e-9:
-        body.SetDepth(True, p.height)
+    if abs(body.Depth(True)-p.stock) > 1e-9 or abs(body.Thickness-p.thickness) > 1e-9:
+        body.SetDepth(True, p.stock)
         body.Thickness = p.thickness
         checked(roles["shell"].Update(), "Изменение обечайки цилиндра")
-    rebuild_and_inspect(context.session, context.before.record)
 
 
 def build(context, p, roles):
@@ -90,10 +89,11 @@ def build(context, p, roles):
     part = native.TopPart
     container = com.query(part, "ISheetMetalContainer")
     if not roles:
-        roles = _create(com, part, container, p)
+        roles = create_shell(com, part, container, p)
     unfold = container.SheetMetalBendUnfoldParameters
     if context.before:
-        _change(com, context, p, roles, unfold)
+        change_shell(com, context, p, roles, unfold)
+        rebuild_and_inspect(context.session, context.before.record)
     session.assert_current()
     feature = check_bodies(com, roles["shell"])
     faces = model_objects(com, feature, 6, "IFace")
