@@ -1,51 +1,16 @@
 """V06: edit the two existing sketches and the sheet shell in their own document."""
-from contextlib import contextmanager
 import math
 
+from razvertka.kompas_v24.profile import edit_sketch as _sketch, update_arcs
 from geometry import flat_lap_curves, shell_profile
 from .reader import measure_cone
 from razvertka.kompas_v24.tree import rebuild_and_inspect
 from ruled_lap_v24 import WindowsCom, check_flat, checked, coords, edges, model_objects
 
 
-@contextmanager
-def _sketch(com, obj):
-    sketch = com.query(obj, "ISketch")
-    doc = sketch.BeginEdit()
-    checked(doc is not None, "Открытие эскиза")
-    try:
-        view = com.query(doc, "IKompasDocument2D").ViewsAndLayersManager.Views.ActiveView
-        yield sketch, com.query(view, "IDrawingContainer")
-    finally:
-        checked(sketch.EndEdit(), "Завершение эскиза")
-
-
 def _profile(com, obj, p, mark):
-    # Match the four arcs by connectivity, independent of their collection order.
     with _sketch(com, obj) as (_, geo):
-        checked(geo.Arcs.Count == 4, "Четыре дуги профиля")
-        arcs = [com.query(geo.Arcs.Item(i), "IArc") for i in range(4)]
-        ordered = []
-        point = None
-        while arcs:
-            if point is None:
-                matches = [a for a in arcs if (a.Angle2-a.Angle1) % 360 > 180 and not a.Direction]
-            else:
-                matches = [a for a in arcs if math.dist((a.X1, a.Y1), point) <= .001]
-            checked(len(matches) == 1, "Порядок дуг профиля")
-            arc = matches[0]
-            point = arc.X2, arc.Y2
-            ordered.append(arc)
-            arcs.remove(arc)
-        for arc, spec in zip(ordered, shell_profile(p)):
-            old = (arc.Xc, arc.Yc, arc.Radius, arc.Angle1, arc.Angle2)
-            new = (*spec["center"], spec["radius"], spec["start_deg"], spec["end_deg"])
-            if all(abs(x-y) < 1e-9 for x, y in zip(old, new)) and not arc.Direction:
-                continue
-            arc.Xc, arc.Yc, arc.Radius, arc.Angle1, arc.Angle2 = new
-            arc.Direction = False
-            checked(com.query(arc, "IDrawingObject").Update(), "Изменение дуги профиля")
-            mark()
+        update_arcs(com, geo, shell_profile(p), mark)
 
 
 def _lip(com, part, p):

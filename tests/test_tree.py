@@ -91,6 +91,17 @@ class Cone:
 
 
 class TreeTests(unittest.TestCase):
+    def test_untrimmed_shell_does_not_own_a_users_cut(self):
+        from dataclasses import replace
+        api = Cone()
+        api.record = replace(api.record, element="cylinder.01",
+                             features={k: api.record.features[k] for k in ("profile", "shell")})
+        api.roles = {k: api.roles[k] for k in api.record.features}
+        snapshot = api.check()
+        self.assertEqual(set(snapshot.roles), {"profile", "shell"})
+        self.assertCountEqual([obj.kind for obj in snapshot.foreign], [536, 5, 78, 537])
+        self.assertEqual(api.writes, [])
+
     def reject(self, api, code):
         with self.assertRaises(tree.GuardError) as caught:
             api.check()

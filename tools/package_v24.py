@@ -28,7 +28,9 @@ def guid(value):
 def check_runtime(dlls, modules):
     required = {"python312.dll", "pythoncom312.dll", "pywintypes312.dll",
                 "tcl86t.dll", "tk86t.dll"}
-    missing = (required - dlls) | ({"cone_dialog", "razvertka.ui.window"} - modules)
+    required_modules = {"cone_dialog", "razvertka.ui.window", "razvertka.elements.cylinder_01.model",
+                        "razvertka.elements.cylinder_01.form"}
+    missing = (required - dlls) | (required_modules - modules)
     if missing:
         raise ValueError("Incomplete worker: " + ", ".join(sorted(missing)))
 

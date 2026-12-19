@@ -9,6 +9,7 @@ from .roles import cone_roles
 from .reader import TOL
 from razvertka.catalog import Prepared
 from razvertka.kompas_v24 import tree
+from razvertka.kompas_v24.profile import sketch_arcs
 from ruled_lap_v24 import WindowsCom, build
 
 
@@ -90,10 +91,7 @@ class Cone:
 
         factory = SimpleNamespace(Documents=SimpleNamespace(Add=add))
         p = params.geometry
-        arcs = [SimpleNamespace(cx=a["center"][0], cy=a["center"][1],
-                                radius=a["radius"], a=math.radians(a["start_deg"]),
-                                b=math.radians(a["start_deg"] + a["sweep_deg"]))
-                for a in shell_profile(p)]
+        arcs = sketch_arcs(shell_profile(p))
         build(factory, WindowsCom(), arcs, None, "contact", p=p,
               check_unfold=True, leave_flat=context.flat)
         context.session.assert_current()

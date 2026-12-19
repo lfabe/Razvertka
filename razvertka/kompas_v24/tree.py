@@ -1,4 +1,4 @@
-"""Identify cone operations, preserve user features and surface native API7 errors."""
+"""Identify sheet operations, preserve user features and surface native API7 errors."""
 from collections import Counter
 from dataclasses import dataclass, replace
 
@@ -7,7 +7,8 @@ from razvertka.record import Record
 from ruled_lap_v24 import WindowsCom
 
 
-TYPES = dict(profile=5, shell=545, unbend=536, trimSketch=5, cut=78, rebend=537)
+SHELL_TYPES = dict(profile=5, shell=545)
+TYPES = dict(SHELL_TYPES, unbend=536, trimSketch=5, cut=78, rebend=537)
 DEFAULTS = (1, 2, 3, 4, 71, 72, 73)
 TOPOLOGY = (6, 7, 8)
 BEND, UNFOLD = 540, 538
@@ -69,12 +70,17 @@ def _items(value):
     return value if isinstance(value, (list, tuple)) else (value,)
 
 
+def _role_types(record):
+    # Use the validated element schema, never the list of surviving COM links.
+    return SHELL_TYPES if record.features.keys() == SHELL_TYPES.keys() else TYPES
+
+
 def inspect_tree(doc, record: Record) -> TreeSnapshot:
     """Never infer ownership from names, order, visibility or the active tab."""
     try:
         _require(record is not None and storage.read_record(doc) == record,
                  "Запись детали отсутствует или изменилась.")
-        return _inspect(doc, storage.resolve_roles(doc, record))
+        return _inspect(doc, storage.resolve_roles(doc, record), _role_types(record))
     except GuardError:
         raise
     except storage.MissingLink as exc:
@@ -85,7 +91,7 @@ def inspect_tree(doc, record: Record) -> TreeSnapshot:
         raise GuardError("UNVERIFIED_TREE", "Не удалось проверить все связи дерева.") from exc
 
 
-def _inspect(doc, roles):
+def _inspect(doc, roles, required):
     q = WindowsCom().query
     part = q(doc, "IKompasDocument3D").TopPart
     params = q(part, "ISheetMetalContainer").SheetMetalBendUnfoldParameters
@@ -103,14 +109,14 @@ def _inspect(doc, roles):
     roles = {key: model(obj) for key, obj in roles.items()}
     types = {key: obj.ModelObjectType for key, obj in roles.items()}
     ids = {key: obj.Reference for key, obj in roles.items()}
-    for key, kind in TYPES.items():
+    for key, kind in required.items():
         if types.get(key) != kind:
             raise MissingRole(key)
-    _require(types == TYPES and len(set(ids.values())) == len(TYPES),
-             "Неверные типы или повторные ссылки на операции конуса.")
+    _require(types == required and len(set(ids.values())) == len(required),
+             "Неверные типы или повторные ссылки на операции детали.")
     defaults = {kind: ref(part.DefaultObject(kind)) for kind in DEFAULTS}
     own = set(ids.values()) | set(defaults.values())
-    _require(len(own) == len(DEFAULTS) + len(TYPES) and all(own),
+    _require(len(own) == len(DEFAULTS) + len(required) and all(own),
              "Не подтверждены базовые объекты детали.")
 
     objects = {}
@@ -166,32 +172,37 @@ def _inspect(doc, roles):
     _require(own <= inventory and {origin, *ids.values()} <= root and
              all(objects[k][0] == t for t, k in defaults.items()) and
              set(defaults.values()) - {origin} <= nested[origin],
-             "Отсутствуют обязательные узлы конуса.")
-    _require([k for k in order if k in ids.values()] == [ids[name] for name in TYPES],
-             "Нарушен порядок собственных операций конуса.")
+             "Отсутствуют обязательные узлы детали.")
+    _require([k for k in order if k in ids.values()] == [ids[name] for name in required],
+             "Нарушен порядок собственных операций детали.")
     sheet = bends | unfolds
     foreign = tuple(node for k, node in features.items() if k not in sheet)
     sheet_nodes = tuple(node for k, node in features.items() if k in sheet)
 
-    expected = {ids["profile"]: {origin, defaults[1]}, shell: {ids["profile"]},
-                ids["trimSketch"]: {origin, shell}, ids["cut"]: {ids["trimSketch"]},
-                ids["unbend"]: {shell}, ids["rebend"]: {shell}}
+    expected = {ids["profile"]: {origin, defaults[1]}, shell: {ids["profile"]}}
+    sketches = {"profile": 4}
+    if "cut" in required:
+        expected.update({ids["trimSketch"]: {origin, shell}, ids["cut"]: {ids["trimSketch"]},
+                         ids["unbend"]: {shell}, ids["rebend"]: {shell}})
+        sketches["trimSketch"] = 6
     expected.update({k: {shell} for k in bends | unfolds})
     for key, sources in expected.items():
         _require(parents[key] == sources and all(key in children[p] for p in sources),
-                 "Нарушена зависимость между операциями конуса.")
+                 "Нарушена зависимость между операциями детали.")
 
     body = q(roles["shell"], "ISheetMetalBody")
-    cut = q(roles["cut"], "ISheetMetalCut")
     bodies = _items(feature(roles["shell"]).ResultBodies)
-    _require(ref(body.Sketch) == ids["profile"] and ref(cut.Sketch) == ids["trimSketch"]
-             and len(bodies) == 1 and ref(bodies[0]) == ref(cut.Body),
-             "Не подтверждены эскизы или тело обечайки.")
+    _require(ref(body.Sketch) == ids["profile"] and len(bodies) == 1,
+             "Не подтверждены эскиз или тело обечайки.")
+    if "cut" in required:
+        cut = q(roles["cut"], "ISheetMetalCut")
+        _require(ref(cut.Sketch) == ids["trimSketch"] and ref(bodies[0]) == ref(cut.Body),
+                 "Не подтверждены эскиз или тело подрезки.")
 
     counts = Counter()
     for kind, obj in topology.values():
         counts[ref(obj.Owner), kind] += 1
-    for name, edges in (("profile", 4), ("trimSketch", 6)):
+    for name, edges in sketches.items():
         key = ids[name]
         _require([counts[key, i] for i in TOPOLOGY] == [0, edges, 12],
                  "Изменён состав геометрии собственного эскиза.")
@@ -215,7 +226,7 @@ def highlight_issues(doc, snapshot):
 
 
 def rebuild_and_inspect(session, record):
-    """Recalculate after the caller has applied validated cone parameters."""
+    """Recalculate after the caller has applied validated element parameters."""
     session.assert_current()
     doc = session.document
     native = WindowsCom().query(doc, "IKompasDocument3D")
@@ -243,6 +254,7 @@ def repair_link(session, record, role, confirm):
     doc = session.document
     q = WindowsCom().query
     native = q(doc, "IKompasDocument3D")
+    required = _role_types(record)
 
     def proposed():
         session.assert_current()
@@ -251,12 +263,13 @@ def repair_link(session, record, role, confirm):
         _require(len(selected) == 1, "Выберите ровно одну операцию в дереве детали.")
         obj = q(selected[0], "IModelObject")
         _require(obj.Part.Reference == native.TopPart.Reference and
-                 obj.ModelObjectType == TYPES[role], "Не подходит тип операции или её владелец.")
+                 role in required and obj.ModelObjectType == required[role],
+                 "Не подходит тип операции или её владелец.")
         features = dict(record.features)
         features.update(storage.feature_ids(doc, {role: obj}))
-        _require(len(set(features.values())) == len(TYPES), "Эта операция уже связана с другой ролью.")
+        _require(len(set(features.values())) == len(required), "Эта операция уже связана с другой ролью.")
         updated = replace(record, revision=record.revision + 1, features=features)
-        snapshot = _inspect(doc, storage.resolve_roles(doc, updated))
+        snapshot = _inspect(doc, storage.resolve_roles(doc, updated), required)
         _require(snapshot.roles[role].Reference == obj.Reference,
                  "Не удалось подтвердить выбранную операцию.")
         return updated, obj.Reference, obj.Name

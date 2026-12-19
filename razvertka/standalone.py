@@ -40,7 +40,8 @@ def main(args):
         root.withdraw()
         try:
             WindowsCom().api.IApplication
-            application_catalog().get("cone.02").form()
+            for element in application_catalog().list_ready():
+                element.form()
         finally:
             root.destroy()
         return 0
