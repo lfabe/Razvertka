@@ -18,7 +18,7 @@ def _number(value, key):
             raise ValueError(f"Введите число в поле «{key}».") from None
     if type(value) not in (float, int) or not math.isfinite(value):
         raise ValueError(f"Введите конечное число в поле «{key}».")
-    if key not in ("A", "B") and value <= 0:
+    if key in DIMENSIONS and value <= 0:
         raise ValueError(f"В поле «{key}» нужно положительное число.")
     return value
 

@@ -11,8 +11,19 @@ def rotate(point, radians):
     return x*c-y*s, x*s+y*c
 
 
+class RotatedShell(CylinderGeometry):
+    def profile(self):
+        arcs = super().profile()
+        for arc in arcs:
+            for key in ("center", "start", "end"):
+                arc[key] = rotate(arc[key], math.radians(self.seam_angle))
+            for key in ("start_deg", "end_deg"):
+                arc[key] = (arc[key]+self.seam_angle) % 360
+        return arcs
+
+
 @dataclass(frozen=True)
-class Oblique(CylinderGeometry):
+class Oblique(RotatedShell):
     angle: float = 30.
     seam_angle: float = 180.
 
@@ -59,15 +70,6 @@ class Oblique(CylinderGeometry):
         b = math.radians(self.seam_angle)
         r = self.diameter/2
         return tuple(self.height_at(r*math.cos(t)) for t in (b, b+self.lap/r))
-
-    def profile(self):
-        arcs = super().profile()
-        for arc in arcs:
-            for key in ("center", "start", "end"):
-                arc[key] = rotate(arc[key], math.radians(self.seam_angle))
-            for key in ("start_deg", "end_deg"):
-                arc[key] = (arc[key]+self.seam_angle) % 360
-        return arcs
 
     def contour(self):
         """Four (X,Z) corners of the retained half-space on the ZX plane."""

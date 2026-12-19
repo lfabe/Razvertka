@@ -19,7 +19,8 @@ class CatalogTests(unittest.TestCase):
 
     def test_only_implemented_elements(self):
         catalog = trial_catalog()
-        self.assertEqual([e.key for e in catalog.list_ready()], ["cone.02", "cylinder.01", "cylinder.02"])
+        self.assertEqual([e.key for e in catalog.list_ready()],
+                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03"])
         with self.assertRaises(KeyError):
             catalog.get("test.stub")
         with self.assertRaises(ValueError):

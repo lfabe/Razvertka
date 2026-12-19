@@ -9,6 +9,7 @@ from ruled_lap_v24 import WindowsCom
 
 SHELL_TYPES = dict(profile=5, shell=545)
 OBLIQUE_TYPES = dict(SHELL_TYPES, slopeSketch=5, slopeCut=26)
+DOUBLE_TYPES = dict(OBLIQUE_TYPES, lowerPlane=15, lowerSketch=5, lowerCut=26)
 TYPES = dict(SHELL_TYPES, unbend=536, trimSketch=5, cut=78, rebend=537)
 DEFAULTS = (1, 2, 3, 4, 71, 72, 73)
 TOPOLOGY = (6, 7, 8)
@@ -24,6 +25,8 @@ class GuardError(RuntimeError):
 
 ROLE_NAMES = dict(profile="профиль обечайки", shell="обечайка", unbend="разгибание",
                   slopeSketch="эскиз косого среза", slopeCut="косой срез",
+                  lowerPlane="плоскость нижнего среза", lowerSketch="эскиз нижнего среза",
+                  lowerCut="нижний срез",
                   trimSketch="эскиз подрезки", cut="вырез нахлёста", rebend="сгибание")
 
 
@@ -74,7 +77,7 @@ def _items(value):
 
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
-    for schema in (SHELL_TYPES, OBLIQUE_TYPES, TYPES):
+    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, TYPES):
         if record.features.keys() == schema.keys():
             return schema
     raise GuardError("UNVERIFIED_TREE", "Неизвестная схема связей детали.")
@@ -186,12 +189,17 @@ def _inspect(doc, roles, required):
 
     expected = {ids["profile"]: {origin, defaults[1]}, shell: {ids["profile"]}}
     sketches = {"profile": (4, 12)}
-    if "slopeCut" in required:
-        expected.update({ids["slopeSketch"]: {origin, defaults[2]},
-                         ids["slopeCut"]: {ids["slopeSketch"]}})
-        sketches["slopeSketch"] = (4, 8)
-        cutter = q(roles["slopeCut"], "ICutExtrusion")
-        _require(ref(cutter.Sketch) == ids["slopeSketch"] and not cutter.Cut and cutter.Direction == 2,
+    if "lowerPlane" in required:
+        expected[ids["lowerPlane"]] = {defaults[2], defaults[73]}
+    for prefix in ("slope", "lower"):
+        sketch, cut = prefix+"Sketch", prefix+"Cut"
+        if cut not in required:
+            continue
+        plane = defaults[2] if prefix == "slope" else ids["lowerPlane"]
+        expected.update({ids[sketch]: {origin, plane}, ids[cut]: {ids[sketch]}})
+        sketches[sketch] = (4, 8)
+        cutter = q(roles[cut], "ICutExtrusion")
+        _require(ref(cutter.Sketch) == ids[sketch] and not cutter.Cut and cutter.Direction == 2,
                  "Изменён эскиз или направление косого среза.")
     if "cut" in required:
         expected.update({ids["trimSketch"]: {origin, shell}, ids["cut"]: {ids["trimSketch"]},

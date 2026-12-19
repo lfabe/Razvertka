@@ -27,7 +27,7 @@ class PipeForm:
             self.inputs["basis"] = measurement.basis
             notes = []
             if measurement.changes:
-                changed = [f"{key}   {number(old)} → {number(new)}{'°' if key in ('A', 'B') else ' мм'}"
+                changed = [f"{key}   {number(old)} → {number(new)}{'°' if key in ('A', 'B', 'A1', 'A2', 'A3') else ' мм'}"
                            for key, (old, new) in measurement.changes.items()]
                 notes.append("Изменено в модели   " + "    ·    ".join(changed))
             for key, reason in measurement.errors.items():

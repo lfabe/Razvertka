@@ -8,31 +8,43 @@ from razvertka.kompas_v24.tree import rebuild_and_inspect
 from ruled_lap_v24 import WindowsCom, check_bodies, check_flat, checked, coords, model_objects
 
 
-def _contour(com, sketch, p, mark):
+def _ordered_lines(remaining, points):
+    # Use both endpoints. Reversing any sketch segment must not reassign it
+    # to a different edge when the sketch is updated.
+    slopes = [e for e in remaining if abs(e.X1-e.X2) > TOL and abs(e.Y1-e.Y2) > TOL]
+    checked(len(slopes) == 1, "Наклонная сторона среза")
+    line = slopes[0]
+    dx, dy = points[1][0]-points[0][0], points[1][1]-points[0][1]
+    reverse = (line.X2-line.X1)*dx + (line.Y2-line.Y1)*dy < 0.
+    while True:
+        yield line, reverse
+        remaining.remove(line)
+        if not remaining:
+            return
+        end = (line.X1, line.Y1) if reverse else (line.X2, line.Y2)
+        matches = [(e, rev) for e in remaining
+                   for rev, point in ((False, (e.X1, e.Y1)), (True, (e.X2, e.Y2)))
+                   if math.dist(end, point) <= TOL]
+        checked(len(matches) == 1, "Порядок отрезков среза")
+        line, reverse = matches[0]
+
+
+def _contour(com, sketch, contour, mark):
     points = []
-    for x, z in p.contour():
-        ok, u, v = sketch.GetPointProjectionToXY(x, 0., z)
-        checked(ok, "Проекция среза на ZX")
+    for point in contour:
+        ok, u, v = sketch.GetPointProjectionToXY(*point)
+        checked(ok, "Проекция контура на плоскость среза")
         points.append((u, v))
     with edit_sketch(com, sketch) as (_, geo):
         if mark is None:
-            lines = [geo.LineSegments.Add() for _ in range(4)]
+            lines = [(geo.LineSegments.Add(), False) for _ in range(4)]
         else:
             checked(geo.LineSegments.Count == 4, "Четыре стороны среза")
-            # Order by connectivity, starting on the sloping line. Keep each
-            # segment's identity even if KOMPAS reordered the collection.
             remaining = [com.query(geo.LineSegments.Item(i), "ILineSegment") for i in range(4)]
-            lines = []
-            for i in range(4):
-                if not i:
-                    matches = [e for e in remaining if abs(e.X1-e.X2) > TOL and abs(e.Y1-e.Y2) > TOL]
-                else:
-                    last = lines[-1]
-                    matches = [e for e in remaining if math.dist((e.X1,e.Y1), (last.X2,last.Y2)) < TOL]
-                checked(len(matches) == 1, "Порядок отрезков среза")
-                lines.append(matches[0])
-                remaining.remove(matches[0])
-        for line, a, b in zip(lines, points, points[1:]+points[:1]):
+            lines = list(_ordered_lines(remaining, points))
+        for (line, reverse), a, b in zip(lines, points, points[1:]+points[:1]):
+            if reverse:
+                a, b = b, a
             line.X1, line.Y1, line.X2, line.Y2 = *a, *b
             line.Style = 1
             checked(line.Update(), "Запись границы косого среза")
@@ -40,32 +52,37 @@ def _contour(com, sketch, p, mark):
                 mark()
 
 
-def _cut(com, context, part, p, roles):
+def trim(com, context, part, p, roles):
+    contour = [(x, 0., z) for x, z in p.contour()]
+    apply_cut(com, context, part, p, roles, "slope", part.DefaultObject(2), contour, "Косой срез")
+
+
+def apply_cut(com, context, part, p, roles, prefix, plane, contour, name):
     q = com.query
     container = q(part, "IModelContainer")
     if not context.before:
         sketch = q(container.Sketchs.Add(), "ISketch")
-        sketch.Name = "Плоскость среза цилиндра"
-        sketch.Plane = part.DefaultObject(2)
-        checked(sketch.Update(), "Эскиз на ZX")
-        roles["slopeSketch"] = q(sketch, "IModelObject")
+        sketch.Name = "Эскиз — " + name
+        sketch.Plane = plane
+        checked(sketch.Update(), "Эскиз среза")
+        roles[prefix+"Sketch"] = q(sketch, "IModelObject")
     else:
-        sketch = q(roles["slopeSketch"], "ISketch")
-    _contour(com, sketch, p, context.mark)
+        sketch = q(roles[prefix+"Sketch"], "ISketch")
+    _contour(com, sketch, contour, context.mark)
     context.session.assert_current()
     if not context.before:
         cut = q(container.Extrusions.Add(26), "ICutExtrusion")
         cut.Sketch = sketch
-        cut.Name = "Косой срез"
+        cut.Name = name
         cut.Cut = False
         cut.Direction = 2
-        roles["slopeCut"] = q(cut, "IModelObject")
+        roles[prefix+"Cut"] = q(cut, "IModelObject")
     else:
-        cut = q(roles["slopeCut"], "ICutExtrusion")
+        cut = q(roles[prefix+"Cut"], "ICutExtrusion")
     for side in (True, False):
         cut.SetExtrusionType(side, 0)
         cut.SetDepth(side, p.diameter + p.thickness)
-    checked(cut.Update() and cut.Valid and not q(cut, "IFeature7").ObjectError, "Косой срез")
+    checked(cut.Update() and cut.Valid and not q(cut, "IFeature7").ObjectError, name)
 
 
 def check_folded(com, part, roles, p):
@@ -100,7 +117,7 @@ def check_folded(com, part, roles, p):
     return fixed[0]
 
 
-def check_development(com, part, p):
+def flat_vertices(com, part, p):
     feature = com.query(part, "IFeature7")
     check_flat(com, feature, 4, p)
     b = math.radians(p.seam_angle)
@@ -111,6 +128,11 @@ def check_development(com, part, p):
     lengths = [y for _, y, _ in vertices]
     checked(abs(min(lengths)) <= TOL and abs(max(lengths)-p.blank_length) <= TOL,
             "Длина развёртки с косым срезом")
+    return vertices
+
+
+def check_development(com, part, p):
+    vertices = flat_vertices(com, part, p)
     # At the far end the contact is on the opposite side of the sheet.
     for i, height in enumerate(p.ends):
         point = (p.diameter/2-i*p.thickness, i*p.blank_length, height)
@@ -118,6 +140,10 @@ def check_development(com, part, p):
 
 
 def build(context, p, roles):
+    return build_trimmed(context, p, roles, trim, check_folded, check_development)
+
+
+def build_trimmed(context, p, roles, trim_shell, verify_folded, verify_flat):
     com = WindowsCom()
     session = context.session
     session.assert_current()
@@ -131,17 +157,17 @@ def build(context, p, roles):
     if context.before:
         change_shell(com, context, p, roles, unfold)
     session.assert_current()
-    _cut(com, context, part, p, roles)
+    trim_shell(com, context, part, p, roles)
     if context.before:
         rebuild_and_inspect(session, context.before.record)
-    fixed = check_folded(com, part, roles, p)
+    fixed = verify_folded(com, part, roles, p)
     unfold.FixedFaces = fixed
     checked(unfold.UpdateParam() and unfold.IsCreated, "Параметры развёртки")
     for cycle in range(2):
         session.assert_current()
         unfold.Unfold = True
         checked(unfold.Unfold, "Разгибание цилиндра с косым срезом")
-        check_development(com, part, p)
+        verify_flat(com, part, p)
         if cycle == 0 or not context.flat:
             unfold.Unfold = False
             checked(not unfold.Unfold, "Возврат к цилиндру")

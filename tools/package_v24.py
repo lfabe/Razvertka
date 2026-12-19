@@ -30,7 +30,9 @@ def check_runtime(dlls, modules):
                 "tcl86t.dll", "tk86t.dll"}
     required_modules = {"cone_dialog", "razvertka.ui.window", "razvertka.elements.cylinder_01.model",
                         "razvertka.elements.cylinder_01.form", "razvertka.elements.cylinder_02.form",
-                        "razvertka.elements.cylinder_02.model", "razvertka.elements.cylinder_02.reader"}
+                        "razvertka.elements.cylinder_02.model", "razvertka.elements.cylinder_02.reader",
+                        "razvertka.elements.cylinder_03.form", "razvertka.elements.cylinder_03.model",
+                        "razvertka.elements.cylinder_03.reader"}
     missing = (required - dlls) | (required_modules - modules)
     if missing:
         raise ValueError("Incomplete worker: " + ", ".join(sorted(missing)))

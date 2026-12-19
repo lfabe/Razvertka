@@ -48,7 +48,7 @@ def read_profile(arcs, values, basis):
 
 def check_depth(cut, limit):
     if not all(cut.ExtrusionType(side) == 0 and cut.Depth(side) > limit for side in (True, False)):
-        raise ValueError("Вырез должен перекрывать весь патрубок в обоих направлениях от ZX.")
+        raise ValueError("Вырез должен перекрывать весь патрубок в обе стороны от плоскости эскиза.")
 
 
 def read_cut(lines, stock, radius, thickness):
