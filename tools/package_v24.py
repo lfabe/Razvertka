@@ -125,22 +125,23 @@ def make_msi(target, folder, version):
 
 
 def write_docs(folder, version):
+    from importlib.metadata import distribution
+
     guide = (ROOT / "docs/install-v24.md").read_text(encoding="utf-8")
     (folder / "README.txt").write_text(f"Razvertka {version}\n\n{guide}", encoding="utf-8-sig")
     base = Path(sys.base_prefix)
     tk = "Library/lib/tk8.6/license.terms" if (base / "Library").exists() else "tcl/tk8.6/license.terms"
-    terms = {"Python": "LICENSE_PYTHON.txt", "Tcl/Tk": tk,
-             "pywin32": "Lib/site-packages/win32/license.txt",
-             "win32com": "Lib/site-packages/win32com/License.txt"}
-    for pattern in ("Lib/site-packages/pyinstaller-*.dist-info/COPYING.txt",
-                    "pkgs/openssl-*/info/licenses/LICENSE.txt",
-                    "pkgs/libexpat-*/info/licenses/COPYING",
-                    "pkgs/libzlib-*/info/licenses/license.txt"):
-        for notice in sorted(base.glob(pattern)):
-            terms[notice.parents[2 if pattern.startswith("pkgs/") else 0].name] = notice
+    win32 = distribution("pywin32")
+    freezer = distribution("pyinstaller")
+    copying = next(item for item in freezer.files if item.name == "COPYING.txt")
+    terms = {"Python": base / "LICENSE_PYTHON.txt", "Tcl/Tk": base / tk,
+             "pywin32": win32.locate_file("win32/license.txt"),
+             "win32com": win32.locate_file("win32com/License.txt"),
+             "PyInstaller": freezer.locate_file(copying),
+             "Runtime": ROOT / "tools/runtime-notices.txt"}
     with (folder / "LICENSES.txt").open("w", encoding="utf-8-sig") as stream:
-        for component, relative in terms.items():
-            stream.write(component + "\n\n" + (base / relative).read_text(encoding="utf-8") + "\n\n")
+        for component, notice in terms.items():
+            stream.write(component + "\n\n" + notice.read_text(encoding="utf-8") + "\n\n")
 
 
 def package(version):

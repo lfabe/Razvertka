@@ -1,14 +1,27 @@
 from pathlib import Path
+from importlib.util import find_spec
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from uuid import uuid4
 
 from razvertka.standalone import parse_launch, data_dir
-from tools.package_v24 import check_runtime, make_msi, payload, version_tuple
+from tools.package_v24 import check_runtime, make_msi, payload, version_tuple, write_docs
 
 
 class StandaloneTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32" and sys.version_info[:2] == (3, 12)
+                         and find_spec("PyInstaller") and find_spec("win32com"),
+                         "Windows package build environment")
+    def test_notices_for_worker_libraries(self):
+        with TemporaryDirectory() as tmp:
+            write_docs(Path(tmp), "0.1.0")
+            text = (Path(tmp) / "LICENSES.txt").read_text(encoding="utf-8-sig")
+            for name in ("libffi", "Julian R Seward", "Expat maintainers", "OpenSSL",
+                         "Jean-loup Gailly", "Mark Hammond", "Bootloader Exception"):
+                with self.subTest(name=name):
+                    self.assertTrue(name in text, name)
+
     def test_incomplete_worker_cannot_be_distributed(self):
         dependencies = {"python312.dll", "pythoncom312.dll", "pywintypes312.dll",
                         "tcl86t.dll", "tk86t.dll"}
