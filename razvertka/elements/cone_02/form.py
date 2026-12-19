@@ -19,6 +19,7 @@ def number(value):
 class ConeForm:
     def __init__(self, element, measurement):
         self.key = element.key
+        self.editing = measurement is not None
         self.title = f"{element.group}   /   {element.title}"
         self.complete = measurement is None or measurement.complete
         self.notice = ""
@@ -59,6 +60,10 @@ class ConeControls:
         from tkinter import ttk
 
         self.inner = tk.BooleanVar(parent, value=page.inputs["basis"] == "inner")
+        self.editing = page.editing
+        self.changed = changed
+        self.traces = []
+        self.radios = []
         self.fields = {}
         self.entries = []
         self.params = page.profile()
@@ -69,6 +74,7 @@ class ConeControls:
         ttk.Label(basis, text="Диаметры", style="Strong.TLabel").pack(side="left")
         for text, value in (("Наружные", False), ("Внутренние", True)):
             button = ttk.Radiobutton(basis, text=text, variable=self.inner, value=value)
+            self.radios.append(button)
             button.pack(side="left", padx=(14, 0))
             if not page.complete:
                 button.state(["disabled"])
@@ -91,9 +97,24 @@ class ConeControls:
             self.fields[key] = var
             self.entries.append(entry)
         if page.complete:
-            for var in [*self.fields.values(), self.inner]:
-                var.trace_add("write", changed)
+            for var in self.fields.values():
+                self.traces.append((var, var.trace_add("write", changed)))
+            self.traces.append((self.inner, self.inner.trace_add("write", self.switch_basis)))
             parent.after_idle(self.entries[0].focus_set)
+
+    def dispose(self):
+        # Tcl owns the callbacks registered on variables, independently of the widgets.
+        for var, token in self.traces:
+            var.trace_remove("write", token)
+        self.traces.clear()
+
+    def switch_basis(self, *_):
+        p = self.params
+        if self.editing and p is not None:
+            offset = 2*p.radial_step() if self.inner.get() else 0
+            self.fields["D"].set(number(p.bottom - offset))
+            self.fields["d"].set(number(p.top - offset))
+        self.changed()
 
     def draw(self, *_):
         self.canvas.delete("all")
@@ -108,6 +129,9 @@ class ConeControls:
         try:
             self.params = parse_dimensions([var.get() for var in self.fields.values()], inner=self.inner.get())
         finally:
+            if self.editing:
+                for button in self.radios:
+                    button.state(["!disabled"] if self.params is not None else ["disabled"])
             self.draw()
         values = {key: var.get() for key, var in self.fields.items()}
         values["basis"] = "inner" if self.inner.get() else "outer"

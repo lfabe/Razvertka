@@ -10,6 +10,7 @@ from razvertka.commands import execute
 class Window:
     def __init__(self, root, mode):
         self.root = root
+        self.controls = None
         self.reply = None
         self.done = False
         self.title = "Развёртки с нахлёстом"
@@ -34,8 +35,14 @@ class Window:
         self.busy("Чтение детали…" if mode == "edit" else "Подключение к КОМПАСу…")
 
     def clear(self):
+        self.release_controls()
         for child in self.body.winfo_children():
             child.destroy()
+
+    def release_controls(self):
+        if self.controls is not None:
+            self.controls.dispose()
+            self.controls = None
 
     def layout(self):
         root = self.root
@@ -94,10 +101,12 @@ class Window:
                                activeforeground="white", disabledforeground="#657787",
                                font=("Segoe UI", 10, "bold"), relief="flat", width=15, pady=6)
         self.build.pack(side="right")
-        ttk.Button(buttons, text="Отмена", command=self.cancel).pack(side="right", padx=10)
+        self.cancel_button = ttk.Button(buttons, text="Отмена", command=self.cancel)
+        self.cancel_button.pack(side="right", padx=10)
         self.select(0)
 
     def select(self, index):
+        self.release_controls()
         for child in self.panel.winfo_children():
             child.destroy()
         self.page = self.prompt.pages[index]
@@ -132,9 +141,12 @@ class Window:
             self.root.withdraw()
             reply.set_result(None)
 
-    def submit(self, *_):
+    def submit(self, event=None):
         if self.done:
             self.root.quit()
+        elif self.reply is not None and event is not None and event.widget is self.cancel_button:
+            self.cancel()
+            return "break"
         elif self.reply is not None and self.values is not None:
             reply, self.reply = self.reply, None
             answer = self.page.key, self.values, self.flat.get()
@@ -195,4 +207,8 @@ def run(request, report):
             return int(task.result().code not in ("CREATED", "UPDATED", "UNCHANGED",
                                                    "LINK_REPAIRED", "CANCELLED"))
     finally:
+        window.clear()
         root.destroy()
+        # poll schedules itself. Break its closure cycle on the Tk thread so
+        # a subsequent API7 worker cannot finalize this Tcl interpreter.
+        del poll

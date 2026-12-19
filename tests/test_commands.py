@@ -1,4 +1,6 @@
 from contextlib import nullcontext
+import gc
+import weakref
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +14,67 @@ from razvertka.catalog import application_catalog
 from razvertka.elements.cone_02.reader import Measurement
 from razvertka.kompas_v24 import tree, update
 from tests.test_record import sample
+
+
+class WindowLifetimeTests(unittest.TestCase):
+    def test_enter_on_cancel_never_submits(self):
+        from razvertka.ui.window import Window
+
+        form = NS(done=False, reply=Mock(), values={"D": 300}, cancel_button=object(),
+                  cancel=Mock(), busy=Mock(), page=NS(key="cone.02"), flat=Mock(),
+                  prompt=NS(edit=True))
+        future = form.reply
+        self.assertEqual(Window.submit(form, NS(widget=form.cancel_button)), "break")
+        form.cancel.assert_called_once()
+        future.set_result.assert_not_called()
+        form.busy.assert_not_called()
+
+    def test_finished_command_releases_tk_before_next_worker(self):
+        from razvertka.ui import window
+
+        roots = []
+
+        class Root:
+            def __init__(self):
+                roots.append(weakref.ref(self))
+
+            def after(self, delay, callback):
+                self.pending = callback
+
+            def mainloop(self):
+                self.pending()
+
+            def destroy(self):
+                self.pending = None
+
+        class View:
+            def __init__(self, root, mode):
+                self.root = root
+                # Tcl holds callbacks registered by a StringVar even after the
+                # corresponding Entry is destroyed.
+                self.controls = NS(callback=self.finish)
+
+            def clear(self):
+                self.controls = None
+
+            def finish(self, result):
+                pass
+
+        class Pool:
+            def submit(self, *args):
+                return NS(done=lambda: True, result=lambda: commands.CANCELLED)
+
+        # If Tk survives by a reference cycle, a later COM thread could collect it.
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            with patch.object(window.tk, "Tk", Root), patch.object(window, "Window", View), \
+                    patch.object(window, "ThreadPoolExecutor", lambda **kw: nullcontext(Pool())):
+                window.run(NS(mode="edit"), None)
+            self.assertIsNone(roots[0]())
+        finally:
+            if enabled:
+                gc.enable()
 
 
 class CommandsTests(unittest.TestCase):
@@ -81,6 +144,21 @@ class CommandsTests(unittest.TestCase):
         self.assertEqual(number(11.9999999932), "12")
         self.assertEqual(number(12345.123456), "12345,123456")
         self.assertEqual(number(0.00000001), "1e-08")
+
+    def test_switching_edit_basis_preserves_cone(self):
+        from razvertka.elements.cone_02.form import ConeControls
+        fields = {k: Mock() for k in ("D", "d")}
+        inner = Mock()
+        params = self.element.prepare(self.element.form(self.m).inputs).geometry
+        controls = NS(inner=inner, fields=fields, params=params, editing=True, changed=Mock())
+        for basis, diameters in [(False, ("206", "86")), (True, ("200", "80"))]:
+            inner.get.return_value = basis
+            ConeControls.switch_basis(controls)
+            for key, value in zip(("D", "d"), diameters):
+                fields[key].set.assert_called_with(value)
+        controls.editing = False
+        ConeControls.switch_basis(controls)
+        self.assertEqual(fields["D"].set.call_count, 2)
 
     def test_reject_different_element_or_invalid_values(self):
         self.ask.return_value = ("other", {}, True)
