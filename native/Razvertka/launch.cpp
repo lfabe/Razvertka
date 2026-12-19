@@ -26,6 +26,7 @@ fs::path ModuleDirectory(HMODULE module)
     return fs::path(path).parent_path();
 }
 
+#ifndef RAZVERTKA_STANDALONE
 fs::path Setting(const fs::path& ini, const wchar_t* key)
 {
     std::wstring value(32768, L'\0');
@@ -36,6 +37,7 @@ fs::path Setting(const fs::path& ini, const wchar_t* key)
         throw L"HELPER_MISSING. Проверьте пути в Razvertka.ini.";
     return value;
 }
+#endif
 
 struct ApiModule
 {
@@ -77,11 +79,21 @@ long ActiveFrame(const IKompasDocumentPtr& doc)
 
 void LaunchDiagnostic(bool edit)
 {
-    const auto ini = ModuleDirectory(reinterpret_cast<HMODULE>(&__ImageBase)) / L"Razvertka.ini";
-    const auto python = Setting(ini, L"Python");
+    const auto directory = ModuleDirectory(reinterpret_cast<HMODULE>(&__ImageBase));
+#ifdef RAZVERTKA_STANDALONE
+    const auto root = directory;
+    const auto executable = directory / L"RazvertkaWorker.exe";
+    if (!fs::is_regular_file(executable))
+        throw L"HELPER_MISSING. Рядом с библиотекой нет RazvertkaWorker.exe. Восстановите комплект.";
+    std::wstring command = L"\"" + executable.wstring() + L"\" ";
+#else
+    const auto ini = directory / L"Razvertka.ini";
+    const auto executable = Setting(ini, L"Python");
     const auto root = Setting(ini, L"Root");
-    if (!fs::is_regular_file(python) || !fs::is_regular_file(root / L"probes/v24/worker.py"))
+    if (!fs::is_regular_file(executable) || !fs::is_regular_file(root / L"probes/v24/worker.py"))
         throw L"HELPER_MISSING. Не найден Python или probes/v24/worker.py.";
+    std::wstring command = L"\"" + executable.wstring() + L"\" -B -m probes.v24.worker ";
+#endif
 
     ApiModule api;
     auto app = api.Application();
@@ -94,7 +106,6 @@ void LaunchDiagnostic(bool edit)
         throw L"Не удалось создать идентификатор команды.";
 
     // Pass only scalar values. No COM pointer crosses the process boundary.
-    std::wstring command = L"\"" + python.wstring() + L"\" -B -m probes.v24.worker ";
     command += edit ? L"edit " : L"create ";
     command += std::to_wstring(GetCurrentProcessId()) + L" " +
                std::to_wstring(app->GetMainWindowHandle()) + L" " +
@@ -103,9 +114,9 @@ void LaunchDiagnostic(bool edit)
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(python.c_str(), command.data(), nullptr, nullptr, FALSE,
+    if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
                         CREATE_NO_WINDOW, nullptr, root.c_str(), &startup, &process))
-        throw L"HELPER_START_FAILED. Не удалось запустить Python.";
+        throw L"HELPER_START_FAILED. Не удалось запустить помощник.";
     // Waiting here would block API7 calls back to KOMPAS.
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);

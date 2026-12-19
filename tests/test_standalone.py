@@ -1,0 +1,72 @@
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from uuid import uuid4
+
+from razvertka.standalone import parse_launch, data_dir
+from tools.package_v24 import check_runtime, make_msi, payload, version_tuple
+
+
+class StandaloneTests(unittest.TestCase):
+    def test_incomplete_worker_cannot_be_distributed(self):
+        dependencies = {"python312.dll", "pythoncom312.dll", "pywintypes312.dll",
+                        "tcl86t.dll", "tk86t.dll"}
+        modules = {"cone_dialog", "razvertka.ui.window"}
+        check_runtime(dependencies, modules)
+        for missing in dependencies:
+            with self.assertRaisesRegex(ValueError, missing):
+                check_runtime(dependencies - {missing}, modules)
+        with self.assertRaisesRegex(ValueError, "cone_dialog"):
+            check_runtime(dependencies, modules - {"cone_dialog"})
+
+    @unittest.skipUnless(sys.platform == "win32" and sys.version_info[:2] == (3, 12),
+                         "Windows MSI build environment")
+    def test_msi_remembers_install_folder_for_upgrade_and_removal(self):
+        import msilib
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in payload:
+                (folder / name).write_bytes(b"stub")
+            target = folder / "test.msi"
+            make_msi(target, folder, "0.1.0")
+            db = msilib.OpenDatabase(str(target), msilib.MSIDBOPEN_READONLY)
+
+            def rows(table):
+                view = db.OpenView(f"SELECT * FROM `{table}`")
+                view.Execute(None)
+                return [tuple(row.GetString(i) for i in range(1, row.GetFieldCount() + 1))
+                        for row in iter(view.Fetch, None)]
+
+            try:
+                self.assertEqual({row[2].split("|")[-1] for row in rows("File")}, set(payload))
+                self.assertIn(("INSTALLDIR", "InstallLocation"), rows("AppSearch"))
+                locator, = rows("RegLocator")
+                self.assertEqual(locator[0], "InstallLocation")
+                self.assertTrue(any(r[1:4] == locator[1:4] and r[4] == "[INSTALLDIR]"
+                                    for r in rows("Registry")))
+            finally:
+                del db
+
+    def test_native_command(self):
+        nonce = uuid4()
+        for command in ("create", "edit"):
+            args = [command, "11", "22", "33", "{%s}" % nonce, "44"]
+            launch = parse_launch(args)
+            self.assertEqual((launch.mode, launch.pid, launch.main_hwnd, launch.frame_hwnd,
+                              launch.nonce, launch.reference), (command, 11, 22, 33, nonce, 44))
+            with self.assertRaises(ValueError):
+                parse_launch(args + ["--probe", "V06"])
+            with self.assertRaises(ValueError):
+                parse_launch(["trial"] + args[1:])
+
+    def test_data_separate_from_installation(self):
+        self.assertEqual(data_dir(Path("profile")), Path("profile/Razvertka/v24"))
+
+    def test_delivery_allowlist(self):
+        self.assertEqual(set(payload), {"Razvertka.rtw", "Razvertka.xml", "RazvertkaWorker.exe",
+                                        "README.txt", "LICENSES.txt"})
+        self.assertEqual(version_tuple("1.12.400"), (1, 12, 400))
+        for invalid in ("1", "256.0.1", "1.256.0", "0.1.65536", "1.0.0.1", "1.0.-1", "01.1.1"):
+            with self.assertRaises(ValueError):
+                version_tuple(invalid)

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 import math
+import sys
 from pathlib import Path
 from typing import Optional
 from uuid import uuid4
@@ -14,7 +15,11 @@ from ruled_lap_v24 import WindowsCom, coords, edges, model_objects, seam_points
 
 
 TOL = .001
-RUNS = Path(__file__).resolve().parents[3] / "build" / "stage1" / "runs"
+if getattr(sys, "frozen", False):
+    from razvertka.standalone import data_dir
+    RUNS = data_dir() / "temp"
+else:
+    RUNS = Path(__file__).resolve().parents[3] / "build" / "stage1" / "runs"
 
 
 class MeasurementError(ValueError):

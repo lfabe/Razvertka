@@ -23,8 +23,13 @@
     <IntDir>$(ProjectDir)..\..\build\stage1\obj\Razvertka\</IntDir>
     <TargetExt>.rtw</TargetExt>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Standalone)'=='true'">
+    <OutDir>$(ProjectDir)..\..\build\package\native\</OutDir>
+    <IntDir>$(ProjectDir)..\..\build\package\obj\Razvertka\</IntDir>
+  </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
+      <PreprocessorDefinitions Condition="'$(Standalone)'=='true'">RAZVERTKA_STANDALONE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level4</WarningLevel>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
