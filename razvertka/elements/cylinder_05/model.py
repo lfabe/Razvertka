@@ -80,5 +80,6 @@ def check_development(com, part, p):
 
 def build(context, p, roles):
     if context.before:
-        p = replace(p, shift=context.before.measurement.shift)
+        before = context.before.measurement
+        p = replace(p, shift=before.shift, surplus=before.surplus)
     return build_trimmed(context, p, roles, trim, check_folded, check_development, profile_plane)

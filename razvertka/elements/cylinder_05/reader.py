@@ -9,6 +9,10 @@ from ruled_lap_v24 import WindowsCom, coords, model_objects
 from .geometry import Inclined, allowance, local_point
 
 
+def tolerance(key):
+    return 1e-8 if key in ("A", "B", "C1", "C2") else TOL
+
+
 @dataclass(frozen=True)
 class Measurement:
     D: Optional[float]
@@ -24,11 +28,15 @@ class Measurement:
     changes: dict
     errors: dict
     shift: Optional[float]
+    stock: Optional[float]
+    surplus: Optional[float]
+    cut_extents: tuple
 
     @property
     def complete(self):
         return not self.errors and None not in (self.D, self.H, self.s, self.L,
-                                                 self.A, self.C1, self.C2, self.B, self.shift)
+                                                 self.A, self.C1, self.C2, self.B, self.shift,
+                                                 self.stock, self.surplus)
 
 
 def read_sections(base, top, stock, limit, inclination):
@@ -72,10 +80,11 @@ def measure(snapshot, record):
     saved = dict(record.input, L=record.seam["width"])
     values = dict.fromkeys(("D", "H", "s", "L", "A", "C1", "C2", "B"))
     errors = {}
-    shift = None
+    shift = surplus = None
+    raw = {}
+    extents = []
     try:
         com = WindowsCom()
-        raw = {}
         plane = com.query(snapshot.roles["axisPlane"], "IPlane3DByAngle")
         if not plane.Direction or not 0 <= plane.Angle < 90:
             raise ValueError("Проверьте направление наклона оси цилиндра.")
@@ -93,14 +102,22 @@ def measure(snapshot, record):
             edges = model_objects(com, feature, 7, "IEdge")
             if not all(e.IsSketchEdge and e.IsStraight for e in edges):
                 raise ValueError("Проверьте отрезки обоих эскизов срезов.")
-            sections.append([(coords(e.GetPoint(True)), coords(e.GetPoint(False))) for e in edges])
+            lines = [(coords(e.GetPoint(True)), coords(e.GetPoint(False))) for e in edges]
+            sections.append(lines)
+            # Compare the construction margins too. Sorting each projection
+            # separately ignores edge order, direction and roundoff at corners.
+            extents.extend(cut.Depth(side) for side in (True, False))
+            for axis in (0, 2):
+                extents.extend(sorted(pt[axis] for line in lines for pt in line))
         h, c1, c2, shift = read_sections(*sections, raw["H"], base.diameter/2 + base.thickness, a)
         values.update(H=h, C1=c1, C2=c2)
-        Inclined(base.diameter, h, base.thickness, base.lap, a, c1, c2, values["B"], shift)
+        nominal = Inclined(base.diameter, h, base.thickness, base.lap, a, c1, c2, values["B"], shift)
+        surplus = raw["H"]-nominal.stock
     except Exception as exc:
         reason = str(exc) or "Не удалось определить срезы."
         errors = {key: reason for key, value in values.items() if value is None} or {"model": reason}
     changes = {key: (saved[key], value) for key, value in values.items()
-               if value is not None and abs(value-saved[key]) > TOL}
+               if value is not None and abs(value-saved[key]) > tolerance(key)}
     return Measurement(**values, basis=basis, unfolded=snapshot.unfolded, changes=changes,
-                       errors=errors, shift=shift)
+                       errors=errors, shift=shift, stock=raw.get("H"), surplus=surplus,
+                       cut_extents=tuple(extents))

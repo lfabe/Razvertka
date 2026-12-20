@@ -11,6 +11,19 @@ from razvertka.record import Record, RecordError, decode, encode
 
 
 class InclinedTests(unittest.TestCase):
+    def test_manual_stock_trim_and_small_angle_invalidate_open_form(self):
+        from razvertka.elements.cylinder_05.reader import Measurement
+        element = application_catalog().get("cylinder.05")
+        p = Inclined(height=2000, inclination=90, upper=85, lower=0)
+        m = Measurement(300, 2000, 2, 6, 90, 85, 0, 0, "outer", False, {}, {}, 0,
+                        p.stock, 0, (302, 302, -162, 162))
+        self.assertTrue(element.same(m, replace(m, C1=85+1e-12)))
+        self.assertGreater(abs(p.ends[0]-replace(p, upper=85.0009).ends[0]), .3)
+        self.assertFalse(element.same(m, replace(m, C1=85.0009)))
+        self.assertFalse(element.same(m, replace(m, stock=p.stock+5)))
+        self.assertFalse(element.same(m, replace(m, cut_extents=(302, 302, -163, 162))))
+        self.assertAlmostEqual(replace(p, surplus=5, lap=9).stock, p.stock+5)
+
     def test_flat_checks_all_four_endpoints(self):
         from razvertka.elements.cylinder_05 import model
         p = Inclined(seam_angle=87)
@@ -72,7 +85,8 @@ class InclinedTests(unittest.TestCase):
         del links["axisPlane"]
         with self.assertRaises(RecordError):
             encode(replace(record, features=links))
-        m = Measurement(296, 400, 2, 6, 70, 35, 10, 0, "inner", True, {"A": (64.5, 70)}, {}, 0)
+        m = Measurement(296, 400, 2, 6, 70, 35, 10, 0, "inner", True, {"A": (64.5, 70)}, {}, 0,
+                        550, 0, ())
         self.assertIn("70°", element.form(m).notice)
         self.assertFalse(element.same(m, replace(m, shift=5)))
         self.assertFalse(element.form(replace(m, A=None)).complete)

@@ -4,6 +4,7 @@ from razvertka.elements.cylinder_01.adapter import Cylinder, _number
 from razvertka.elements.cylinder_01.reader import TOL
 from razvertka.kompas_v24.tree import INCLINED_TYPES
 from .geometry import Inclined
+from .reader import measure, tolerance
 
 
 class InclinedCylinder(Cylinder):
@@ -31,11 +32,14 @@ class InclinedCylinder(Cylinder):
                         dict(kFactor=.5), geometry)
 
     def measure(self, context, tree, record):
-        from .reader import measure
         return measure(tree, record)
 
     def same(self, left, right):
-        return super().same(left, right) and abs(left.shift-right.shift) <= TOL
+        return (left.basis == right.basis and
+                all(abs(getattr(left, k)-getattr(right, k)) <= tolerance(k)
+                    for k in (*self.dimensions, "shift", "stock")) and
+                len(left.cut_extents) == len(right.cut_extents) and
+                all(abs(x-y) <= TOL for x, y in zip(left.cut_extents, right.cut_extents)))
 
     def build(self, context, params, roles):
         from .model import build

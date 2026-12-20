@@ -26,6 +26,7 @@ class Inclined(RotatedShell):
     lower: float = 10.
     seam_angle: float = 0.
     shift: float = 0.
+    surplus: float = 0.  # Extra stock beyond the upper cut, measured on edit.
 
     def __post_init__(self):
         super().__post_init__()
@@ -74,7 +75,8 @@ class Inclined(RotatedShell):
 
     @property
     def stock(self):
-        return self.origin+self.axis_length+allowance(self.diameter/2+self.thickness, self.slopes[0])
+        return (self.origin+self.axis_length
+                + allowance(self.diameter/2+self.thickness, self.slopes[0])+self.surplus)
 
     def world(self, u, v, w):
         return world_point(self.inclination, u, v, w)
