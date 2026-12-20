@@ -154,7 +154,9 @@ def _fingerprint(tree):
     """Compare live sketch coordinates, including the interior of trimmed curves."""
     com = WindowsCom()
     result = []
-    for role in ("profile", "trimSketch"):
+    for role in ("profile", "trimSketch", "sectionSketch"):
+        if role == "sectionSketch" and role not in tree.roles:
+            continue
         feature = com.query(tree.roles[role], "IFeature7")
         sketch_edges = model_objects(com, feature, 7, "IEdge")
         _require(sketch_edges, "Не удалось сверить геометрию эскиза.")
@@ -168,9 +170,10 @@ def _fingerprint(tree):
 
 
 @contextmanager
-def _folded(doc, tree, record):
+def _folded(doc, tree, record, reader=None):
+    reader = reader or _surface_reader
     if not tree.unfolded:
-        yield _surface_reader(tree)
+        yield reader(tree)
         return
     q = WindowsCom().query
     part = q(doc, "IKompasDocument3D").TopPart
@@ -199,7 +202,7 @@ def _folded(doc, tree, record):
             folded = inspect_tree(copy, record)
             _require(not folded.unfolded and before == _fingerprint(folded),
                      "После сгибания копии изменились эскизы или параметры конуса.")
-            yield _surface_reader(folded)
+            yield reader(folded)
         finally:
             copy.Close(0)
             _require(original == (doc.Reference, doc.PathName, doc.Changed) and

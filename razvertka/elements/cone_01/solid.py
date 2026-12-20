@@ -3,10 +3,9 @@ from dataclasses import dataclass
 import math
 
 import ruled_lap_v24 as cad
-from geometry import shell_profile
 from razvertka.kompas_v24.profile import edit_sketch
 from ..cone_02.edit import _body
-from ..cone_02.roles import _items
+from ..cone_02.contact import check_basis as _check_basis, check_transition, contact_edge
 from ..cone_02.reader import _body_parameters, _read_shell
 from .adapter import differences
 from .model import Apex
@@ -77,32 +76,6 @@ class Measurement:
         return not self.errors
 
 
-def _edge(com, root, cut, shell):
-    points, spans = [], []
-    cones = [f for f in cad.model_objects(com, root, 6, "IFace") if f.IsCone]
-    for face in cones:
-        if cad.coords(face.GetNormal(.5, .5))[2] >= 0:
-            continue
-        for obj in _items(face.LimitingEdges):
-            edge = com.query(obj, "IEdge")
-            if edge.IsArc or edge.IsStraight or com.query(edge.Owner, "IModelObject").Reference != cut:
-                continue
-            piece = cad.seam_points(edge.MathCurve, shell.height)
-            if not piece:
-                continue
-            if any(abs(math.hypot(x, y)-shell.radius_at(z)) > .001 for x, y, z in piece):
-                continue
-            levels = [z for x, y, z in piece]
-            spans.append((min(levels), max(levels)))
-            points.extend((z, math.atan2(y, x)*shell.radius_at(z)) for x, y, z in piece)
-    end = 0.
-    for lo, hi in sorted(spans):
-        cad.checked(abs(end-lo) <= .001, "Непрерывность кромки")
-        end = hi
-    cad.checked(points and abs(end-shell.height) <= .001, "Конец кромки")
-    return sorted(points), cones
-
-
 def _fit(points, shell, height, saved):
     lap = points[0][1]
     cad.checked(lap > 0, "Ширина шва")
@@ -156,23 +129,6 @@ def _verify(com, root, sketch, study, cones):
                             for f in (wall, lip)), "Контакт кромок нахлёста")
 
 
-def _check_basis(shell, body):
-    cad.checked(abs(shell.origin)*shell.radius <= .001, "Смещена свободная кромка профиля")
-    cad.checked(body.UnfoldType == 0 and abs(body.BendCoefficient-.5) < 1e-9,
-                "Требуется коэффициент нейтрального слоя 0,50")
-
-
-def _check_transition(com, profile, study):
-    # The development uses the two tangent transition arcs. Their centres
-    # and radii must still agree after a manual edit of the base sketch.
-    arcs = cad.model_objects(com, com.query(profile, "IFeature7"), 7, "IEdge")
-    measured = [(cad.coords(e.MathCurve.GetCentre()), e.MathCurve.Radius) for e in arcs]
-    for spec in shell_profile(study.shell)[1:3]:
-        cad.checked(any(math.dist(center, (*spec["center"], 0.)) <= .001 and
-                        abs(radius-spec["radius"]) <= .001 for center, radius in measured),
-                    "Изменены дуги перехода у шва")
-
-
 def measure(doc, snapshot, saved):
     com = cad.WindowsCom()
     data = {}
@@ -182,10 +138,11 @@ def measure(doc, snapshot, saved):
         data.update(A=2*shell.draft, H=height, s=shell.thickness, h=height-shell.height)
         _check_basis(shell, com.query(snapshot.roles["shell"], "ISheetMetalBody"))
         root = _body(com, com.query(doc, "IKompasDocument3D").TopPart, snapshot)
-        points, cones = _edge(com, root, snapshot.roles["cut"].Reference, shell)
+        points, cones = contact_edge(com, root, snapshot.roles["cut"].Reference, shell)
+        cad.checked(abs(points[-1][0]-shell.height) <= .001, "Конец кромки")
         study = _fit(points, shell, height, saved)
         data.update(L=study.lap, T=study.runout, ending=study.ending)
-        _check_transition(com, snapshot.roles["profile"], study)
+        check_transition(com, snapshot.roles["profile"], study.shell)
         _verify(com, root, snapshot.roles["tipSketch"], study, cones)
         changed = differences(saved, data)
         return Measurement({k: data[k] if k in changed else saved[k] for k in data}, changed, {})

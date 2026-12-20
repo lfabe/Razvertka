@@ -14,6 +14,7 @@ DOUBLE_TYPES = dict(OBLIQUE_TYPES, lowerPlane=15, lowerSketch=5, lowerCut=26)
 INCLINED_TYPES = dict(axisPlane=15, **SHELL_TYPES, baseSketch=5, baseCut=26, topSketch=5, topCut=26)
 TYPES = dict(SHELL_TYPES, unbend=536, trimSketch=5, cut=78, rebend=537)
 APEX_TYPES = dict(TYPES, tipSketch=5, tip=28)
+CONE_SECTION_TYPES = dict(TYPES, sectionPlane=15, sectionSketch=5, sectionCut=26)
 DEFAULTS = (1, 2, 3, 4, 71, 72, 73)
 TOPOLOGY = (6, 7, 8)
 BEND, UNFOLD = 540, 538
@@ -34,6 +35,8 @@ ROLE_NAMES = dict(profile="профиль обечайки", shell="обечай
                   axisPlane="плоскость нормального сечения",
                   baseSketch="эскиз нижнего среза", baseCut="нижний срез",
                   topSketch="эскиз верхнего среза", topCut="верхний срез",
+                  sectionPlane="плоскость среза конуса", sectionSketch="эскиз среза конуса",
+                  sectionCut="косой срез конуса",
                   tipSketch="сечение вершины", tip="вращение вершины",
                   trimSketch="эскиз подрезки", cut="вырез нахлёста", rebend="сгибание")
 
@@ -85,7 +88,8 @@ def _items(value):
 
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
-    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES, TYPES, APEX_TYPES):
+    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES,
+                   TYPES, APEX_TYPES, CONE_SECTION_TYPES):
         if record.features.keys() == schema.keys():
             return schema
     raise GuardError("UNVERIFIED_TREE", "Неизвестная схема связей детали.")
@@ -208,13 +212,14 @@ def _inspect(doc, roles, required):
         tip = q(roles["tip"], "IRotated")
         _require(ref(tip.Profile) == ids["tipSketch"] and ref(tip.Axis) == defaults[73]
                  and abs(tip.Angle(True)-360) < 1e-8, "Изменено вращение вершины.")
-    if "lowerPlane" in required:
-        expected[ids["lowerPlane"]] = {defaults[2], defaults[73]}
-    for prefix in ("slope", "lower", "ridge", "base", "top"):
+    for plane_role in ("lowerPlane", "sectionPlane"):
+        if plane_role in required:
+            expected[ids[plane_role]] = {defaults[2], defaults[73]}
+    for prefix in ("slope", "lower", "ridge", "base", "top", "section"):
         sketch, cut = prefix+"Sketch", prefix+"Cut"
         if cut not in required:
             continue
-        plane = ids["lowerPlane"] if prefix == "lower" else defaults[2]
+        plane = ids.get(prefix+"Plane", defaults[2])
         expected.update({ids[sketch]: {origin, plane}, ids[cut]: {ids[sketch]}})
         sketches[sketch] = (5, 10) if prefix == "ridge" else (4, 8)
         cutter = q(roles[cut], "ICutExtrusion")
