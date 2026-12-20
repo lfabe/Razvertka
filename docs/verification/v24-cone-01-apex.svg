@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1130 652" width="1130" height="652" role="img" aria-labelledby="title desc">
+  <title id="title">Окончание нахлёста у вершины конуса</title>
+  <desc id="desc">Образец с углом 60 градусов. На высоте от 353,019 до 377,019 мм ширина шва плавно уменьшается с 6 мм до нуля. Внутренняя точка находится на оси на высоте 399 мм.</desc>
+  <style>
+    text { font-family: 'Segoe UI',Arial,sans-serif; font-size: 16px; fill: #16344a }
+    .h { font-size: 26px; font-weight: 700 }
+    .label { font-size: 17px; font-weight: 600 }
+    .sub { fill: #496374; font-size: 15px }
+    .guide { stroke:#7996a4; stroke-dasharray:5 5; fill:none }
+    .wall { fill:#afd1e2; stroke:#165a80; stroke-width:2 }
+    .mark { fill:#a54710; font-weight:600 }
+  </style>
+  <rect width="1130" height="652" fill="white"/>
+  <text class="h" x="40" y="46">Конический патрубок 1   /   Окончание нахлёста</text>
+  <text class="sub" x="40" y="76">Образец 1     ·     A = 60°     ·     H = 400 мм     ·     s = 2 мм     ·     L = 6 мм     ·     Показаны верхние 60 мм</text>
+  <path d="M40 94H1090" stroke="#c4d5de"/>
+  <text x="40" y="124" class="label">Осевое сечение основной стенки</text>
+  <text x="591" y="124" class="label">Z, мм</text>
+  <text x="740" y="124" class="label">Ширина контакта по дуге, мм</text>
+  <rect x="40" y="299.375" width="1050" height="156" fill="#fff2df"/>
+  <path class="guide" d="M300 138V552 M40 299.375H579 M40 455.375H579 M660 299.375H1080 M660 455.375H1080 M740 150V540 M890 150V540 M1040 150V540 M450 150H579 M660 150H1080"/>
+  <path class="wall" d="M63.576 540L288.742 150L300 156.5L311.258 150L536.424 540H521.418L300 156.5L78.582 540Z" fill-rule="evenodd"/>
+  <path d="M300 156.5L346 179H419" fill="none" stroke="#087268" stroke-width="1.5"/>
+  <circle cx="300" cy="156.5" r="4.5" fill="#087268"/>
+  <text x="358" y="202" class="label">Rвн = 0</text>
+  <text x="358" y="224" class="sub">Z = 399 мм</text>
+  <path d="M202.5 299.375H397.5 M202.5 293V305 M397.5 293V305" stroke="#16344a" stroke-width="1.4"/>
+  <text x="300" y="287" text-anchor="middle">Ø30</text>
+  <g text-anchor="middle">
+    <text x="614" y="156">400</text>
+    <text x="614" y="305">377,019</text>
+    <text x="614" y="461">353,019</text>
+    <text x="614" y="545">340</text>
+    <text x="740" y="568">0</text><text x="890" y="568">3</text><text x="1040" y="568">6</text>
+  </g>
+  <path d="M740 150V299.375" stroke="#087268" stroke-width="4"/>
+  <path d="M740 299.375C740 351.375 1040 403.375 1040 455.375" stroke="#b44b0c" stroke-width="4" fill="none"/>
+  <path d="M1040 455.375V540" stroke="#165a80" stroke-width="4"/>
+  <g fill="#b44b0c">
+    <circle cx="740" cy="299.375" r="5"/><circle cx="890" cy="377.375" r="5"/><circle cx="1040" cy="455.375" r="5"/>
+  </g>
+  <text x="763" y="218" class="label">Зона вершины</text>
+  <text x="763" y="241" class="sub">Без нахлёста</text>
+  <text x="887" y="335" class="mark">Переход 24 мм</text>
+  <text x="1016" y="510" text-anchor="end">Постоянный нахлёст</text>
+  <path d="M40 590H1090" stroke="#c4d5de"/>
+  <text class="sub" x="40" y="620">Ø30 — сечение окончания шва. Конус продолжается до вершины. Схема опыта не предназначена для раскроя.</text>
+</svg>
