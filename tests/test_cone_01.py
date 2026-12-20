@@ -30,6 +30,10 @@ class SharpConeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare_inputs(self.element, DEFAULT, True)
 
+    def test_curve_error_rejected_before_creating_document(self):
+        with self.assertRaisesRegex(ValueError, "допуск кромки"):
+            self.element.prepare(dict(DEFAULT, A=120, h=15, L=21))
+
     def test_dxf_units_and_no_overwrite(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -77,6 +81,20 @@ class SharpConeTests(unittest.TestCase):
                                         (1241.52817, 112.5475, 103.47597, 6.02228, .03207, 2.55794, 11.62947)):
             self.assertAlmostEqual(edge.radius, radius, delta=.00001)
             self.assertAlmostEqual(abs(edge.radius*edge.sweep), length, delta=.00001)
+
+    def test_manual_seam_shift_and_neutral_layer_are_not_ignored(self):
+        from types import SimpleNamespace as NS
+        from razvertka.elements.cone_01.solid import _check_basis
+        body = NS(UnfoldType=0, BendCoefficient=.5)
+        shell = NS(origin=0., radius=232.67)
+        _check_basis(shell, body)
+        shell.origin = math.radians(.1)
+        with self.assertRaisesRegex(RuntimeError, "кромк"):
+            _check_basis(shell, body)
+        shell.origin = 0.
+        body.BendCoefficient = .4
+        with self.assertRaisesRegex(RuntimeError, "0,50"):
+            _check_basis(shell, body)
 
     def test_fit_detects_actual_runout_instead_of_saved(self):
         from razvertka.elements.cone_01.solid import _fit

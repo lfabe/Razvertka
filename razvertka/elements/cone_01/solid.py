@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import math
 
 import ruled_lap_v24 as cad
+from geometry import shell_profile
 from razvertka.kompas_v24.profile import edit_sketch
 from ..cone_02.edit import _body
 from ..cone_02.roles import _items
@@ -155,6 +156,23 @@ def _verify(com, root, sketch, study, cones):
                             for f in (wall, lip)), "Контакт кромок нахлёста")
 
 
+def _check_basis(shell, body):
+    cad.checked(abs(shell.origin)*shell.radius <= .001, "Смещена свободная кромка профиля")
+    cad.checked(body.UnfoldType == 0 and abs(body.BendCoefficient-.5) < 1e-9,
+                "Требуется коэффициент нейтрального слоя 0,50")
+
+
+def _check_transition(com, profile, study):
+    # The development uses the two tangent transition arcs. Their centres
+    # and radii must still agree after a manual edit of the base sketch.
+    arcs = cad.model_objects(com, com.query(profile, "IFeature7"), 7, "IEdge")
+    measured = [(cad.coords(e.MathCurve.GetCentre()), e.MathCurve.Radius) for e in arcs]
+    for spec in shell_profile(study.shell)[1:3]:
+        cad.checked(any(math.dist(center, (*spec["center"], 0.)) <= .001 and
+                        abs(radius-spec["radius"]) <= .001 for center, radius in measured),
+                    "Изменены дуги перехода у шва")
+
+
 def measure(doc, snapshot, saved):
     com = cad.WindowsCom()
     data = {}
@@ -162,10 +180,12 @@ def measure(doc, snapshot, saved):
         shell = _read_shell(snapshot, *_body_parameters(snapshot, {}))
         height = (shell.radius-shell.thickness*math.cos(math.radians(shell.draft)))/shell.slope
         data.update(A=2*shell.draft, H=height, s=shell.thickness, h=height-shell.height)
+        _check_basis(shell, com.query(snapshot.roles["shell"], "ISheetMetalBody"))
         root = _body(com, com.query(doc, "IKompasDocument3D").TopPart, snapshot)
         points, cones = _edge(com, root, snapshot.roles["cut"].Reference, shell)
         study = _fit(points, shell, height, saved)
         data.update(L=study.lap, T=study.runout, ending=study.ending)
+        _check_transition(com, snapshot.roles["profile"], study)
         _verify(com, root, snapshot.roles["tipSketch"], study, cones)
         changed = differences(saved, data)
         return Measurement({k: data[k] if k in changed else saved[k] for k in data}, changed, {})

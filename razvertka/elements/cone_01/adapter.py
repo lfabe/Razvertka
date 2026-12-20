@@ -55,6 +55,10 @@ class SharpCone:
         p = Apex(angle, height, s, lap, diameter, run, ending)
         from .blank import outline
         outline(p)
+        # Reject a numerically unsafe cut before creating a part or starting an edit.
+        # The build still uses the measured rim on the unbent contact face.
+        contact = diameter/(2*math.sin(half)) + p.tip_neutral_radius
+        tuple(taper_curves(p, contact))
         return Prepared(dict(A=angle, H=height, s=s),
                         dict(mode="lap", width=lap, offset=h, runout=run, ending=ending),
                         dict(kFactor=.5), p)
