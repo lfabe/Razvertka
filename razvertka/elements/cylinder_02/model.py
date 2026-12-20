@@ -11,10 +11,19 @@ from ruled_lap_v24 import WindowsCom, check_bodies, check_flat, checked, coords,
 def _ordered_lines(remaining, points):
     # Use both endpoints. Reversing any sketch segment must not reassign it
     # to a different edge when the sketch is updated.
-    slopes = [e for e in remaining if abs(e.X1-e.X2) > TOL and abs(e.Y1-e.Y2) > TOL]
-    checked(len(slopes) == 1, "Наклонная сторона среза")
-    line = slopes[0]
-    dx, dy = points[1][0]-points[0][0], points[1][1]-points[0][1]
+    if len(points) == 5:
+        # The ridge has two sides. Its left side has the leftmost midpoint
+        # among the three lines spanning a nonzero width, even at zero slope.
+        dx, dy = points[-2][0]-points[-1][0], points[-2][1]-points[-1][1]
+        wide = [e for e in remaining
+                if abs((e.X2-e.X1)*dx+(e.Y2-e.Y1)*dy) > TOL*math.hypot(dx, dy)]
+        checked(len(wide) == 3, "Стороны эскиза двух срезов")
+        line = min(wide, key=lambda e: (e.X1+e.X2)*dx+(e.Y1+e.Y2)*dy)
+    else:
+        slopes = [e for e in remaining if abs(e.X1-e.X2) > TOL and abs(e.Y1-e.Y2) > TOL]
+        checked(len(slopes) == 1, "Наклонная сторона среза")
+        line = slopes[0]
+        dx, dy = points[1][0]-points[0][0], points[1][1]-points[0][1]
     reverse = (line.X2-line.X1)*dx + (line.Y2-line.Y1)*dy < 0.
     while True:
         yield line, reverse
@@ -37,10 +46,10 @@ def _contour(com, sketch, contour, mark):
         points.append((u, v))
     with edit_sketch(com, sketch) as (_, geo):
         if mark is None:
-            lines = [(geo.LineSegments.Add(), False) for _ in range(4)]
+            lines = [(geo.LineSegments.Add(), False) for _ in points]
         else:
-            checked(geo.LineSegments.Count == 4, "Четыре стороны среза")
-            remaining = [com.query(geo.LineSegments.Item(i), "ILineSegment") for i in range(4)]
+            checked(geo.LineSegments.Count == len(points), "Число сторон эскиза среза")
+            remaining = [com.query(geo.LineSegments.Item(i), "ILineSegment") for i in range(len(points))]
             lines = list(_ordered_lines(remaining, points))
         for (line, reverse), a, b in zip(lines, points, points[1:]+points[:1]):
             if reverse:
@@ -88,9 +97,6 @@ def apply_cut(com, context, part, p, roles, prefix, plane, contour, name):
 def check_folded(com, part, roles, p):
     # A subtractive feature has faces but no separate ResultBodies on v24.
     check_bodies(com, roles["shell"])
-    root = com.query(part, "IFeature7")
-    faces = model_objects(com, root, 6, "IFace")
-    walls = [f for f in faces if f.IsCylinder]
     section = model_objects(com, com.query(roles["slopeCut"], "IFeature7"), 6, "IFace")
     checked(len(section) == 4, "Четыре участка косого торца")
     for face in section:
@@ -99,17 +105,24 @@ def check_folded(com, part, roles, p):
         checked(face.IsPlanar and abs(z+p.height_at(x)-p.stock) <= TOL
                 and abs(ny) < 1e-6 and abs(nx-p.slope*nz) < 1e-6, "Плоскость косого торца")
 
+    return check_contact(com, part, p)
+
+
+def check_contact(com, part, p, extra_angles=()):
+    faces = model_objects(com, com.query(part, "IFeature7"), 6, "IFace")
+    walls = [f for f in faces if f.IsCylinder]
     radius, b = p.diameter/2, math.radians(p.seam_angle)
-    pair = None
-    # At the first station the transition face shares the lip boundary.
-    for i in (*range(1, 41), 0):
-        t = b + p.lap/radius*i/40
+    # Near the boundary the transition face can also be within tolerance.
+    # Only the same two walls must be present across the entire overlap.
+    pair = set(range(len(walls)))
+    angles = [b + p.lap/radius*i/40 for i in range(41)]
+    for t in (*angles, *extra_angles):
         x, y = radius*math.cos(t), radius*math.sin(t)
         for factor in (0., .5, 1.):
             z = p.stock-factor*p.height_at(x)
-            at = {j for j, f in enumerate(walls) if 0 <= f.GetDistanceToPoint(x, y, z) <= TOL}
-            pair = at if pair is None else pair & at
-            checked(len(pair) == 2, "Контакт нахлёста от прямого до косого торца")
+            pair = {j for j in pair if 0 <= walls[j].GetDistanceToPoint(x, y, z) <= TOL}
+            checked(len(pair) >= 2, "Контакт нахлёста от прямого до косого торца")
+    checked(len(pair) == 2, "Две поверхности контакта нахлёста")
     mid = radius-p.thickness/2
     fixed = [f for f in faces if f.IsPlanar and
              0 <= f.GetDistanceToPoint(mid*math.cos(b), mid*math.sin(b), p.stock-p.low/2) <= TOL]

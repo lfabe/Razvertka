@@ -69,12 +69,14 @@ def application_catalog() -> Catalog:
     from razvertka.elements.cylinder_01.adapter import Cylinder
     from razvertka.elements.cylinder_02.adapter import ObliqueCylinder
     from razvertka.elements.cylinder_03.adapter import DoubleCylinder
+    from razvertka.elements.cylinder_04.adapter import RidgeCylinder
 
     catalog = Catalog()
     catalog.register(Cone())
     catalog.register(Cylinder())
     catalog.register(ObliqueCylinder())
     catalog.register(DoubleCylinder())
+    catalog.register(RidgeCylinder())
     return catalog
 
 

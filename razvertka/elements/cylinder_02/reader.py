@@ -65,6 +65,15 @@ def read_cut(lines, stock, radius, thickness):
     if zl <= zr or top <= max(zl, stock):
         raise ValueError("Проверьте угол и границы косого среза.")
     corners = [(left, 0, zl), (right, 0, zr), (right, 0, top), (left, 0, top)]
+    check_contour(lines, corners)
+    slope = (zl-zr)/(right-left)
+    z = zl - (radius-left)*slope
+    if z - slope*thickness <= 0:
+        raise ValueError("Исходная обечайка не перекрывает плоскость среза.")
+    return stock-z, math.degrees(math.atan(slope))
+
+
+def check_contour(lines, corners):
     remaining = list(lines)
     for a, b in zip(corners, corners[1:] + corners[:1]):
         matches = [line for line in remaining
@@ -73,11 +82,6 @@ def read_cut(lines, stock, radius, thickness):
         if len(matches) != 1:
             raise ValueError("Изменён контур эскиза косого среза.")
         remaining.remove(matches[0])
-    slope = (zl-zr)/(right-left)
-    z = zl - (radius-left)*slope
-    if z - slope*thickness <= 0:
-        raise ValueError("Исходная обечайка не перекрывает плоскость среза.")
-    return stock-z, math.degrees(math.atan(slope))
 
 
 def measure(snapshot, record):
