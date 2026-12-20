@@ -36,6 +36,8 @@ def prepare_inputs(element: Element, inputs: dict, flat: bool) -> Prepared:
     if type(inputs) is not dict or not all(
             type(k) is str and type(v) in (str, int, float, bool) for k, v in inputs.items()):
         raise ValueError("Передайте значения полей формы.")
+    if flat and not getattr(element, "native_flat", True):
+        raise ValueError("Для острой вершины доступна отдельная развёртка в файле.")
     return element.prepare(dict(inputs))
 
 
@@ -65,6 +67,7 @@ class Catalog:
 
 
 def application_catalog() -> Catalog:
+    from razvertka.elements.cone_01.adapter import SharpCone
     from razvertka.elements.cone_02.adapter import Cone
     from razvertka.elements.cylinder_01.adapter import Cylinder
     from razvertka.elements.cylinder_02.adapter import ObliqueCylinder
@@ -79,6 +82,7 @@ def application_catalog() -> Catalog:
     catalog.register(DoubleCylinder())
     catalog.register(RidgeCylinder())
     catalog.register(InclinedCylinder())
+    catalog.register(SharpCone())
     return catalog
 
 

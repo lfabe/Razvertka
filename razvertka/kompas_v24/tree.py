@@ -13,6 +13,7 @@ RIDGE_TYPES = dict(SHELL_TYPES, ridgeSketch=5, ridgeCut=26)
 DOUBLE_TYPES = dict(OBLIQUE_TYPES, lowerPlane=15, lowerSketch=5, lowerCut=26)
 INCLINED_TYPES = dict(axisPlane=15, **SHELL_TYPES, baseSketch=5, baseCut=26, topSketch=5, topCut=26)
 TYPES = dict(SHELL_TYPES, unbend=536, trimSketch=5, cut=78, rebend=537)
+APEX_TYPES = dict(TYPES, tipSketch=5, tip=28)
 DEFAULTS = (1, 2, 3, 4, 71, 72, 73)
 TOPOLOGY = (6, 7, 8)
 BEND, UNFOLD = 540, 538
@@ -33,6 +34,7 @@ ROLE_NAMES = dict(profile="профиль обечайки", shell="обечай
                   axisPlane="плоскость нормального сечения",
                   baseSketch="эскиз нижнего среза", baseCut="нижний срез",
                   topSketch="эскиз верхнего среза", topCut="верхний срез",
+                  tipSketch="сечение вершины", tip="вращение вершины",
                   trimSketch="эскиз подрезки", cut="вырез нахлёста", rebend="сгибание")
 
 
@@ -83,7 +85,7 @@ def _items(value):
 
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
-    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES, TYPES):
+    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES, TYPES, APEX_TYPES):
         if record.features.keys() == schema.keys():
             return schema
     raise GuardError("UNVERIFIED_TREE", "Неизвестная схема связей детали.")
@@ -181,7 +183,8 @@ def _inspect(doc, roles, required):
     origin, shell = defaults[4], ids["shell"]
     bends = {k for k in nested[shell] if objects[k][0] == BEND}
     unfolds = {k for k in root if objects[k][0] == UNFOLD}
-    _require(len(bends) == 4 and len(unfolds) == int(flat) and params.IsCreated,
+    state_ok = not flat if "tip" in required else params.IsCreated
+    _require(len(bends) == 4 and len(unfolds) == int(flat) and state_ok,
              "Не подтверждены четыре сгиба или состояние развёртки.")
     _require(own <= inventory and {origin, *ids.values()} <= root and
              all(objects[k][0] == t for t, k in defaults.items()) and
@@ -198,6 +201,13 @@ def _inspect(doc, roles, required):
         expected[ids["axisPlane"]] = {defaults[1], defaults[72]}
         expected[ids["profile"]] = {origin, ids["axisPlane"]}
     sketches = {"profile": (4, 12)}
+    if "tip" in required:
+        expected[ids["tipSketch"]] = {origin, defaults[2]}
+        expected[ids["tip"]] = {ids["tipSketch"], defaults[73]}
+        sketches["tipSketch"] = (4, 8)
+        tip = q(roles["tip"], "IRotated")
+        _require(ref(tip.Profile) == ids["tipSketch"] and ref(tip.Axis) == defaults[73]
+                 and abs(tip.Angle(True)-360) < 1e-8, "Изменено вращение вершины.")
     if "lowerPlane" in required:
         expected[ids["lowerPlane"]] = {defaults[2], defaults[73]}
     for prefix in ("slope", "lower", "ridge", "base", "top"):

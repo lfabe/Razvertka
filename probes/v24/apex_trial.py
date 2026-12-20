@@ -12,8 +12,9 @@ from uuid import uuid4
 
 import ruled_lap_v24 as cad
 from geometry import shell_profile
-from razvertka.kompas_v24.profile import edit_sketch, sketch_arcs
+from razvertka.kompas_v24.profile import sketch_arcs
 from razvertka.kompas_v24.session import Launch, connect
+from razvertka.elements.cone_01.solid import add_apex
 from .apex import ApexStudy, assess_flat, taper_curves
 
 
@@ -58,36 +59,6 @@ def measure_runout(com, faces, p, study):
                 "Проверка окончания шва")
     return dict(samples=len(points), width_error=width, radius_error=radial,
                 contact_error=max(errors), end=end)
-
-
-def add_apex(com, part, study):
-    q = com.query
-    geo = q(part, "IModelContainer")
-    sketch = q(geo.Sketchs.Add(), "ISketch")
-    sketch.Plane = part.DefaultObject(2)
-    sketch.Name = "Сечение вершины"
-    cad.checked(sketch.Update(), "Плоскость ZX")
-    radius, z = study.stop_diameter/2, study.stop
-    profile = [(radius-study.shell.radial_step(), z), (0., study.apex_z),
-               (study.tip/2, study.height), (radius, z)]
-    points = []
-    for x, z in profile:
-        ok, u, v = sketch.GetPointProjectionToXY(x, 0., z)
-        cad.checked(ok, "Проекция сечения")
-        points.append((u, v))
-    with edit_sketch(com, sketch) as (_, drawing):
-        for a, b in zip(points, points[1:]+points[:1]):
-            line = drawing.LineSegments.Add()
-            line.X1, line.Y1, line.X2, line.Y2 = *a, *b
-            line.Style = 1
-            cad.checked(line.Update(), "Сечение вершины")
-    op = q(geo.Rotateds.Add(28), "IRotated")
-    op.Name = "ОПЫТ — вершина вращением, только для объёмной модели"
-    op.Profile, op.Axis = sketch, part.DefaultObject(73)
-    op.Direction = 0
-    op.SetRotatedType(True, 0)
-    op.SetAngle(True, 360.)
-    cad.checked(op.Update() and op.Valid, "Соединение с вершиной")
 
 
 def vertices(com, root):

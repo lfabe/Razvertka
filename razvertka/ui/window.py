@@ -115,7 +115,11 @@ class Window:
         if self.page.notice:
             self.notice.configure(text=self.page.notice)
             self.notice.pack(before=self.status, fill="x", pady=(10, 0))
-        self.toggle.state(["!disabled"] if self.page.complete else ["disabled"])
+        if getattr(self.page, "native_flat", True):
+            self.toggle.pack(side="left")
+            self.toggle.state(["!disabled"] if self.page.complete else ["disabled"])
+        else:
+            self.toggle.pack_forget()
         self.refresh()
         self.layout()
 
@@ -148,8 +152,14 @@ class Window:
             self.cancel()
             return "break"
         elif self.reply is not None and self.values is not None:
+            native = getattr(self.page, "native_flat", True)
+            output = () if native else self.controls.output()
+            if output is None:
+                return "break"
             reply, self.reply = self.reply, None
-            answer = self.page.key, self.values, self.flat.get()
+            answer = self.page.key, self.values, native and self.flat.get()
+            if output:
+                answer += (output,)
             self.busy("Перестроение и проверка развёртки…" if self.prompt.edit
                       else "Построение и проверка развёртки…")
             reply.set_result(answer)

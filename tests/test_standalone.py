@@ -33,6 +33,8 @@ class StandaloneTests(unittest.TestCase):
                    "razvertka.elements.cylinder_04.model", "razvertka.elements.cylinder_04.reader",
                    "razvertka.elements.cylinder_05.form", "razvertka.elements.cylinder_05.model",
                    "razvertka.elements.cylinder_05.reader"}
+        modules.update("razvertka.elements.cone_01."+name
+                            for name in ("adapter", "form", "model", "solid", "blank", "export"))
         check_runtime(dependencies, modules)
         for missing in dependencies:
             with self.assertRaisesRegex(ValueError, missing):

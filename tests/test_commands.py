@@ -101,7 +101,7 @@ class CommandsTests(unittest.TestCase):
         prompt = self.ask.call_args.args[1]
         self.assertFalse(prompt.edit)
         self.assertEqual([page.key for page in prompt.pages],
-                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03", "cylinder.04", "cylinder.05"])
+                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03", "cylinder.04", "cylinder.05", "cone.01"])
         data = prompt.pages[0].inputs
         self.assertEqual(data, dict(basis="outer", D=300, d=80, H=400, s=2, L=6))
         self.create.assert_not_called()
@@ -110,6 +110,25 @@ class CommandsTests(unittest.TestCase):
         self.create.assert_called_once()
         self.assertTrue(self.create.call_args.args[3])
         self.inspect.assert_not_called()
+
+    def test_sharp_export_on_unchanged_edit_and_failure(self):
+        from razvertka.elements.cone_01.solid import Measurement as SharpMeasurement
+        element = application_catalog().get("cone.01")
+        data = element.form().inputs
+        self.before.element = element
+        self.before.record = NS(element=element.key)
+        self.before.measurement = SharpMeasurement(data, {}, {})
+        self.ask.return_value = (element.key, data, False, ("build", ("dxf",)))
+        with patch.object(type(element), "export", return_value="build/result") as export:
+            result = self.run_command()
+            self.assertEqual(result.code, "UNCHANGED")
+            self.assertIn("build/result", result.message)
+            export.assert_called_once_with(self.session, element.prepare(data).geometry, "build", ("dxf",))
+            export.side_effect = OSError("disk")
+            result = self.run_command()
+            self.assertEqual(result.code, "EXPORT_FAILED")
+            self.assertTrue(result.warning)
+            self.assertIn("disk", result.message)
 
     def test_actual_inner_state_and_cancel(self):
         self.run_command()

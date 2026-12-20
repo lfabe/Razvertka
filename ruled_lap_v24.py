@@ -92,7 +92,7 @@ def edges(com, face):
     return [com.query(e, "IEdge") for e in face.LimitingEdges]
 
 
-def cut_sketch(com, part, lip, transition, p):
+def cut_sketch(com, part, lip, transition, p, curve_builder=None):
     """Map the polar cut to the actual sketch axes, independent of edge order."""
     q = com.query
     arcs = sorted((edge for edge in edges(com, lip) if edge.IsArc),
@@ -124,7 +124,7 @@ def cut_sketch(com, part, lip, transition, p):
     def array(values):
         return com.client.VARIANT(com.pc.VT_ARRAY | com.pc.VT_R8, values)
 
-    curves = list(flat_lap_curves(p, radius))
+    curves = list((curve_builder or flat_lap_curves)(p, radius))
     raw = sketch.BeginEdit()
     try:
         view = q(raw, "IKompasDocument2D").ViewsAndLayersManager.Views.ActiveView
@@ -160,7 +160,7 @@ def cut_sketch(com, part, lip, transition, p):
     return sketch
 
 
-def trim_lap(com, part, sm, container, p):
+def trim_lap(com, part, sm, container, p, curve_builder=None):
     """Apply real Unbend, Sheet Metal Cut and Rebend features."""
     root = com.query(part, "IFeature7")
 
@@ -197,7 +197,7 @@ def trim_lap(com, part, sm, container, p):
         remaining.remove(lip)
         if remaining:
             transition = lip
-    sketch = cut_sketch(com, part, lip, transition, p)
+    sketch = cut_sketch(com, part, lip, transition, p, curve_builder)
     cut = container.SheetMetalCuts.Add()
     cut.Name = f"Нахлёст {p.lap:g} мм"
     cut.Sketch, cut.CutType, cut.Body, cut.Cut = sketch, 0, sm, True
@@ -335,7 +335,7 @@ def unfold(com, part, sm, container, strips, clearance, p, repeat=False, leave_f
 
 
 def build(app, com, lower, upper, name, sketches_only=False, check_unfold=False,
-          leave_flat=False, save=None, p=DEFAULT):
+          leave_flat=False, save=None, p=DEFAULT, *, curve_builder=None, native_flat=True):
     q = com.query
     document = app.Documents.Add(4, True)
     doc = q(document, "IKompasDocument3D")
@@ -385,7 +385,12 @@ def build(app, com, lower, upper, name, sketches_only=False, check_unfold=False,
     trimmed = name == "contact"
     if trimmed:
         check_bodies(com, sm)
-        trim_lap(com, part, sm, container, p)
+        if curve_builder is None:
+            trim_lap(com, part, sm, container, p)
+        else:
+            trim_lap(com, part, sm, container, p, curve_builder)
+    if not native_flat:
+        return box
     # After a cut, use the final body including the faces owned by the cut.
     unfold(com, part, part if trimmed else sm, container, len(lower), clearance, p,
            check_unfold, leave_flat, trimmed)

@@ -93,13 +93,16 @@ def _command(session, mode, ask):
         if answer is None:
             return CANCELLED
         confirm_current()
-        key, inputs, flat = answer
+        key, inputs, flat, *outputs = answer
         if editing and not page.complete:
             return Result("INCOMPLETE", page.notice, True)
         if editing and key != before.record.element:
             return Result("INVALID_INPUT", "При изменении нельзя заменить тип детали.", True)
         try:
-            prepare_inputs(registry.get(key), inputs, flat)
+            element = registry.get(key)
+            params = prepare_inputs(element, inputs, flat)
+            if outputs and (len(outputs) != 1 or not hasattr(element, "export")):
+                raise ValueError("Для элемента не поддерживается отдельный вывод.")
         except (KeyError, ValueError, TypeError, ArithmeticError) as exc:
             return Result("INVALID_INPUT", str(exc), True)
 
@@ -115,7 +118,17 @@ def _command(session, mode, ask):
                 return CANCELLED
         else:
             result = workflow.create(session, key, inputs, flat)
-        return _success(result, before)
+        success = _success(result, before)
+        if not outputs:
+            return success
+        # Export only after the model transaction is complete, including on unchanged edits.
+        try:
+            session.assert_current()
+            folder = element.export(session, params.geometry, *outputs[0])
+        except Exception as exc:
+            return Result("EXPORT_FAILED", success.message +
+                          f"\nНе удалось вывести все файлы развёртки. {exc}", True)
+        return Result(success.code, success.message + f"\nРазвёртка сохранена в {folder}", success.warning)
 
 
 def execute(request, ask, report):

@@ -33,7 +33,7 @@ def _lip(com, part, p):
     return last, previous
 
 
-def _contour(com, sketch, lip, transition, p):
+def _contour(com, sketch, lip, transition, p, curve_builder=flat_lap_curves):
     """Use the newly developed face, including the actual neutral layer and bevel."""
     rims = sorted((e for e in edges(com, lip) if e.IsArc), key=lambda e: e.MathCurve.Radius)
     checked(len(rims) == 2, "Обе дуги площадки")
@@ -55,7 +55,7 @@ def _contour(com, sketch, lip, transition, p):
     def local(pt):
         return center + axis * (pt.conjugate() if mirror else pt)
 
-    curves = list(flat_lap_curves(p, small.MathCurve.Radius))
+    curves = list(curve_builder(p, small.MathCurve.Radius))
     inner, outer = curves[0][0][0], curves[-1][0][-1]
     angle = abs(math.atan2((end/axis).imag, (end/axis).real))
     far = angle + min(.03, angle/2)
@@ -122,7 +122,7 @@ def _verify(com, session, record, part, params, p, flat):
     return result
 
 
-def change(session, snapshot, p, flat, mark):
+def change_shell(session, snapshot, p, mark, curve_builder=flat_lap_curves):
     com = WindowsCom()
     q = com.query
     doc = session.document
@@ -154,9 +154,14 @@ def change(session, snapshot, p, flat, mark):
     try:
         history.RollBackFeature = q(roles["trimSketch"], "IFeature7")
         lip, transition = _lip(com, part, p)
-        curves, border = _contour(com, q(roles["trimSketch"], "ISketch"), lip, transition, p)
+        curves, border = _contour(com, q(roles["trimSketch"], "ISketch"), lip, transition, p, curve_builder)
     finally:
         history.RollBackFeature = original
     session.assert_current()
     _trim(com, roles["trimSketch"], curves, border, mark)
+    return com, part, params
+
+
+def change(session, snapshot, p, flat, mark):
+    com, part, params = change_shell(session, snapshot, p, mark)
     return _verify(com, session, snapshot.record, part, params, p, flat)
