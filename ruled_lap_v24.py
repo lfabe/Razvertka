@@ -423,6 +423,12 @@ class WindowsCom:
                 for i in (0, 4, 8):
                     x, y = axes[i:i+2]
                     axes[i:i+2] = [x*c-y*s, x*s+y*c]
+            if getattr(p, "inclination", None):
+                for i in (0, 4, 8):
+                    axes[i:i+3] = p.world(*axes[i:i+3])
+        elif getattr(p, "inclination", None):
+            tilt = math.sqrt(1-.35**2)
+            axes = [1,0,0,0, 0,.35,tilt,0, 0,-tilt,.35,0]
         else:
             x = .57
             z = math.sqrt(1-x*x)

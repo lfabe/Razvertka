@@ -42,9 +42,11 @@ def check_blank(com, part, p):
             "Длина, высота или толщина развёртки цилиндра")
 
 
-def create_shell(com, part, container, p):
+def create_shell(com, part, container, p, plane=None):
     q = com.query
-    sketch = sketch_profile(com, q(part, "IModelContainer"), part.DefaultObject(1),
+    if plane is None:
+        plane = part.DefaultObject(1)
+    sketch = sketch_profile(com, q(part, "IModelContainer"), plane,
                             sketch_arcs(p.profile()), "Профиль цилиндра")
     body = q(container.SheetMetalRuledShells.Add(), "ISheetMetalBody")
     shell = q(body, "ISheetMetalRuledShell")
@@ -63,11 +65,15 @@ def create_shell(com, part, container, p):
     return {"profile": q(sketch, "IModelObject"), "shell": model}
 
 
-def change_shell(com, context, p, roles, unfold):
+def fold_shell(context, unfold):
     if unfold.Unfold:
         unfold.Unfold = False
         checked(not unfold.Unfold, "Сворачивание цилиндра")
         context.mark()
+
+
+def change_shell(com, context, p, roles, unfold):
+    fold_shell(context, unfold)
     with edit_sketch(com, roles["profile"]) as (_, geo):
         update_arcs(com, geo, p.profile(), context.mark)
     # Even for a revision-only change, EndEdit anchors the undo group.

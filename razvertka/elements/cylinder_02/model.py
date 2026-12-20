@@ -1,17 +1,26 @@
 """Trim the stock with a native two-sided extrusion on the ZX plane."""
 import math
 
-from razvertka.elements.cylinder_01.model import create_shell, change_shell
+from razvertka.elements.cylinder_01.model import create_shell, change_shell, fold_shell
 from razvertka.elements.cylinder_01.reader import TOL
 from razvertka.kompas_v24.profile import edit_sketch
 from razvertka.kompas_v24.tree import rebuild_and_inspect
 from ruled_lap_v24 import WindowsCom, check_bodies, check_flat, checked, coords, model_objects
 
 
-def _ordered_lines(remaining, points):
+def _ordered_lines(remaining, points, allow_horizontal=False):
     # Use both endpoints. Reversing any sketch segment must not reassign it
     # to a different edge when the sketch is updated.
-    if len(points) == 5:
+    if allow_horizontal:
+        # On the inclined pipe the rim can be horizontal. The retaining
+        # border always lies further along the closing side than the rim.
+        dx, dy = points[-2][0]-points[-1][0], points[-2][1]-points[-1][1]
+        nx, ny = points[-1][0]-points[0][0], points[-1][1]-points[0][1]
+        wide = [e for e in remaining
+                if abs((e.X2-e.X1)*dx+(e.Y2-e.Y1)*dy) > TOL*math.hypot(dx, dy)]
+        checked(len(wide) == 2, "Стороны эскиза торца")
+        line = min(wide, key=lambda e: (e.X1+e.X2)*nx+(e.Y1+e.Y2)*ny)
+    elif len(points) == 5:
         # The ridge has two sides. Its left side has the leftmost midpoint
         # among the three lines spanning a nonzero width, even at zero slope.
         dx, dy = points[-2][0]-points[-1][0], points[-2][1]-points[-1][1]
@@ -38,7 +47,7 @@ def _ordered_lines(remaining, points):
         line, reverse = matches[0]
 
 
-def _contour(com, sketch, contour, mark):
+def _contour(com, sketch, contour, mark, allow_horizontal=False):
     points = []
     for point in contour:
         ok, u, v = sketch.GetPointProjectionToXY(*point)
@@ -50,7 +59,7 @@ def _contour(com, sketch, contour, mark):
         else:
             checked(geo.LineSegments.Count == len(points), "Число сторон эскиза среза")
             remaining = [com.query(geo.LineSegments.Item(i), "ILineSegment") for i in range(len(points))]
-            lines = list(_ordered_lines(remaining, points))
+            lines = list(_ordered_lines(remaining, points, allow_horizontal))
         for (line, reverse), a, b in zip(lines, points, points[1:]+points[:1]):
             if reverse:
                 a, b = b, a
@@ -66,7 +75,7 @@ def trim(com, context, part, p, roles):
     apply_cut(com, context, part, p, roles, "slope", part.DefaultObject(2), contour, "Косой срез")
 
 
-def apply_cut(com, context, part, p, roles, prefix, plane, contour, name):
+def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *, allow_horizontal=False):
     q = com.query
     container = q(part, "IModelContainer")
     if not context.before:
@@ -77,7 +86,7 @@ def apply_cut(com, context, part, p, roles, prefix, plane, contour, name):
         roles[prefix+"Sketch"] = q(sketch, "IModelObject")
     else:
         sketch = q(roles[prefix+"Sketch"], "ISketch")
-    _contour(com, sketch, contour, context.mark)
+    _contour(com, sketch, contour, context.mark, allow_horizontal)
     context.session.assert_current()
     if not context.before:
         cut = q(container.Extrusions.Add(26), "ICutExtrusion")
@@ -130,13 +139,15 @@ def check_contact(com, part, p, extra_angles=()):
     return fixed[0]
 
 
-def flat_vertices(com, part, p):
+def flat_vertices(com, part, p, to_local=None):
     feature = com.query(part, "IFeature7")
     check_flat(com, feature, 4, p)
     b = math.radians(p.seam_angle)
     c, s = math.cos(b), math.sin(b)
     points = [coords(v.GetPoint()) for v in model_objects(com, feature, 8, "IVertex")
               if v.IsTopologyVertex]
+    if to_local is not None:
+        points = [to_local(*point) for point in points]
     vertices = [(x*c+y*s, y*c-x*s, p.stock-z) for x, y, z in points]
     lengths = [y for _, y, _ in vertices]
     checked(abs(min(lengths)) <= TOL and abs(max(lengths)-p.blank_length) <= TOL,
@@ -156,7 +167,7 @@ def build(context, p, roles):
     return build_trimmed(context, p, roles, trim, check_folded, check_development)
 
 
-def build_trimmed(context, p, roles, trim_shell, verify_folded, verify_flat):
+def build_trimmed(context, p, roles, trim_shell, verify_folded, verify_flat, profile_plane=None):
     com = WindowsCom()
     session = context.session
     session.assert_current()
@@ -165,9 +176,14 @@ def build_trimmed(context, p, roles, trim_shell, verify_folded, verify_flat):
     part = native.TopPart
     container = com.query(part, "ISheetMetalContainer")
     if not context.before:
-        roles = create_shell(com, part, container, p)
+        roles = {}
+        plane = profile_plane(com, context, part, p, roles) if profile_plane else None
+        roles.update(create_shell(com, part, container, p, plane))
     unfold = container.SheetMetalBendUnfoldParameters
     if context.before:
+        if profile_plane:
+            fold_shell(context, unfold)
+            profile_plane(com, context, part, p, roles)
         change_shell(com, context, p, roles, unfold)
     session.assert_current()
     trim_shell(com, context, part, p, roles)

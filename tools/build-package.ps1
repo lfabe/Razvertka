@@ -1,5 +1,5 @@
 # Run with PowerShell 7 and Python 3.12 x64. Never touch a loaded dev build.
-param([string]$Version = '0.5.0')
+param([string]$Version = '0.6.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $root 'build\package'

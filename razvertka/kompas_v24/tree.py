@@ -11,6 +11,7 @@ SHELL_TYPES = dict(profile=5, shell=545)
 OBLIQUE_TYPES = dict(SHELL_TYPES, slopeSketch=5, slopeCut=26)
 RIDGE_TYPES = dict(SHELL_TYPES, ridgeSketch=5, ridgeCut=26)
 DOUBLE_TYPES = dict(OBLIQUE_TYPES, lowerPlane=15, lowerSketch=5, lowerCut=26)
+INCLINED_TYPES = dict(axisPlane=15, **SHELL_TYPES, baseSketch=5, baseCut=26, topSketch=5, topCut=26)
 TYPES = dict(SHELL_TYPES, unbend=536, trimSketch=5, cut=78, rebend=537)
 DEFAULTS = (1, 2, 3, 4, 71, 72, 73)
 TOPOLOGY = (6, 7, 8)
@@ -29,6 +30,9 @@ ROLE_NAMES = dict(profile="профиль обечайки", shell="обечай
                   ridgeSketch="эскиз левого и правого срезов", ridgeCut="левый и правый срезы",
                   lowerPlane="плоскость нижнего среза", lowerSketch="эскиз нижнего среза",
                   lowerCut="нижний срез",
+                  axisPlane="плоскость нормального сечения",
+                  baseSketch="эскиз нижнего среза", baseCut="нижний срез",
+                  topSketch="эскиз верхнего среза", topCut="верхний срез",
                   trimSketch="эскиз подрезки", cut="вырез нахлёста", rebend="сгибание")
 
 
@@ -79,7 +83,7 @@ def _items(value):
 
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
-    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, TYPES):
+    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES, TYPES):
         if record.features.keys() == schema.keys():
             return schema
     raise GuardError("UNVERIFIED_TREE", "Неизвестная схема связей детали.")
@@ -190,10 +194,13 @@ def _inspect(doc, roles, required):
     sheet_nodes = tuple(node for k, node in features.items() if k in sheet)
 
     expected = {ids["profile"]: {origin, defaults[1]}, shell: {ids["profile"]}}
+    if "axisPlane" in ids:
+        expected[ids["axisPlane"]] = {defaults[1], defaults[72]}
+        expected[ids["profile"]] = {origin, ids["axisPlane"]}
     sketches = {"profile": (4, 12)}
     if "lowerPlane" in required:
         expected[ids["lowerPlane"]] = {defaults[2], defaults[73]}
-    for prefix in ("slope", "lower", "ridge"):
+    for prefix in ("slope", "lower", "ridge", "base", "top"):
         sketch, cut = prefix+"Sketch", prefix+"Cut"
         if cut not in required:
             continue
