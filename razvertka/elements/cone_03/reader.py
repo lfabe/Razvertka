@@ -8,7 +8,7 @@ from ..cone_02.contact import check_basis, check_transition, contact_edge
 from ..cone_02.roles import _items
 from ..cone_02.reader import _fingerprint, _folded
 from ..cylinder_02.reader import check_depth
-from .geometry import ObliqueCone, read_plane
+from .geometry import read_plane
 from .adapter import Cone3, tolerance
 
 
@@ -65,8 +65,7 @@ def check_contact(com, cones, p, cut):
     # IFace.GetDistanceToPoint measures a trimmed surface approximately at
     # the boundary. Test both 3D edges of the actual cut there instead.
     rims = [tuple(cut_curves(com, face, cut)) for face in pair]
-    for i in range(41):
-        fraction = i/40
+    for fraction in [i/40 for i in range(41)] + list(p.contact_joints()):
         target = p.end(fraction)
         checked(all(any(0 <= curve.GetDistanceToPoint(*target) <= .001 for curve in rim)
                     for rim in rims), "Обе кромки нахлёста у косого среза")
@@ -86,10 +85,19 @@ def sketch_state(snapshot, cut):
     return shell, (tuple(sketches), cut.Depth(True), cut.Depth(False))
 
 
+def _section(lines, body, com, roles):
+    low, high, seam = read_plane(lines, body)
+    return dict(H1=low, H2=high, B=seam)
+
+
 def measure(doc, snapshot, record):
+    return measure_section(doc, snapshot, record, Cone3, Measurement, _section)
+
+
+def measure_section(doc, snapshot, record, element, measurement, read_section):
     basis = record.input["basis"]
     saved = dict(record.input, L=record.seam["width"])
-    values = dict.fromkeys(Cone3.dimensions)
+    values = dict.fromkeys(element.dimensions)
     errors, fingerprint, stock = {}, (), None
     try:
         com = WindowsCom()
@@ -111,9 +119,8 @@ def measure(doc, snapshot, record):
                 width = saved["L"]
             body = Parameters.for_cone(2*shell.radius, 2*shell.radius_at(stock), stock,
                                        shell.thickness, width)
-            low, high, seam = read_plane(lines, body)
-            values.update(H1=low, H2=high, B=seam)
-            cone = ObliqueCone(body.bottom, low, high, 2*shell.draft, seam, shell.thickness, width)
+            values.update(read_section(lines, body, com, roles))
+            cone = element.geometry(values, body.bottom, width)
             cone = replace(cone, extra=stock-cone.stock)
             check_transition(com, roles["profile"], body)
             values["L"] = check_width(points, cone)
@@ -125,5 +132,5 @@ def measure(doc, snapshot, record):
     for key, v in values.items():
         if v is not None and key not in changes:
             values[key] = saved[key]
-    return Measurement(**values, basis=basis, stock=stock, fingerprint=fingerprint,
+    return measurement(**values, basis=basis, stock=stock, fingerprint=fingerprint,
                        unfolded=snapshot.unfolded, changes=changes, errors=errors)

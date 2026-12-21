@@ -1,4 +1,4 @@
-"""Catalog adapter for KOMPAS branch pipe 213."""
+"""Shared section adapter and the single-slope cone (ID 213)."""
 import math
 
 from razvertka.catalog import Prepared
@@ -7,21 +7,14 @@ from ..cylinder_01.adapter import _number
 from .geometry import ObliqueCone
 
 
-class Cone3:
-    key = "cone.03"
-    title = "Конический тип 3 · косой срез"
+class SectionAdapter:
     algorithm = 1
     group = "Патрубки"
-    dimensions = ("D", "H1", "H2", "A", "B", "s", "L")
     role_types = tree.CONE_SECTION_TYPES
-
-    def form(self, measurement=None):
-        from .form import Cone3Form
-        return Cone3Form(self, measurement)
 
     def prepare(self, inputs):
         if type(inputs) is not dict or set(inputs) != {"basis", *self.dimensions}:
-            raise ValueError("Укажите диаметр, высоты, углы, толщину и нахлёст.")
+            raise ValueError("Укажите все размеры и углы конического патрубка.")
         basis = inputs["basis"]
         if basis not in ("inner", "outer"):
             raise ValueError("Выберите базу диаметра.")
@@ -30,7 +23,7 @@ class Cone3:
             raise ValueError("Угол конуса должен быть больше 0° и меньше 180°.")
         offset = 2*v["s"]/math.cos(math.radians(v["A"]/2)) if basis == "inner" else 0.
         lap = v.pop("L")
-        p = ObliqueCone(v["D"]+offset, v["H1"], v["H2"], v["A"], v["B"], v["s"], lap)
+        p = self.geometry(v, v["D"]+offset, lap)
         return Prepared(dict(v, basis=basis), dict(mode="lap", width=lap), dict(kFactor=.5), p)
 
     def unpack(self, record):
@@ -38,7 +31,7 @@ class Cone3:
                 record.input.keys() != {"basis", *self.dimensions} - {"L"} or
                 record.seam.keys() != {"mode", "width"} or record.seam["mode"] != "lap"
                 or record.sheet != {"kFactor": .5}):
-            raise ValueError("Не подтверждена запись конического патрубка типа 3.")
+            raise ValueError("Не подтверждена запись конического патрубка.")
         values = dict(record.input, L=record.seam["width"])
         if any(type(values[k]) not in (float, int) for k in self.dimensions):
             raise ValueError("В записи конуса ожидались числа.")
@@ -46,10 +39,6 @@ class Cone3:
 
     def inspect_tree(self, doc, record):
         return tree.inspect_tree(doc, record)
-
-    def measure(self, context, snapshot, record):
-        from .reader import measure
-        return measure(context.session.document, snapshot, record)
 
     def build(self, context, params, roles):
         from .model import build
@@ -73,4 +62,22 @@ class Cone3:
 
 
 def tolerance(key):
-    return 1e-8 if key in ("A", "B") else .001
+    return 1e-8 if key in ("A", "B", "C1", "C2") else .001
+
+
+class Cone3(SectionAdapter):
+    key = "cone.03"
+    title = "Конический тип 3 · косой срез"
+    dimensions = ("D", "H1", "H2", "A", "B", "s", "L")
+
+    def form(self, measurement=None):
+        from .form import Cone3Form
+        return Cone3Form(self, measurement)
+
+    @staticmethod
+    def geometry(v, diameter, lap):
+        return ObliqueCone(diameter, v["H1"], v["H2"], v["A"], v["B"], v["s"], lap)
+
+    def measure(self, context, snapshot, record):
+        from .reader import measure
+        return measure(context.session.document, snapshot, record)

@@ -6,8 +6,54 @@ from geometry import Parameters
 from ..cylinder_02.reader import check_contour
 
 
+class SectionCone:
+    """Common rolled stock and seam of a cone cut by an axial sketch."""
+
+    @property
+    def k(self):
+        return math.tan(math.radians(self.angle/2))
+
+    @property
+    def step(self):
+        return self.thickness*math.hypot(1., self.k)
+
+    def radius(self, z):
+        return self.diameter/2-self.k*z
+
+    @property
+    def shell(self):
+        return Parameters.for_cone(self.diameter, 2*self.radius(self.stock), self.stock,
+                                   self.thickness, self.lap)
+
+    @property
+    def direction(self):
+        b = -math.radians(self.seam)
+        return math.cos(b), math.sin(b)
+
+    def contact(self, fraction, z):
+        r = self.radius(z)
+        a = fraction*self.lap/r
+        return r*math.cos(a), r*math.sin(a), z
+
+    def contact_joints(self):
+        return ()
+
+    def crest_angles(self):
+        return ()
+
+    def end(self, fraction):
+        lo, hi = self.low, self.high
+        for _ in range(52):
+            x, y, z = self.contact(fraction, (lo+hi)/2)
+            if z < self.plane(x, y):
+                lo = z
+            else:
+                hi = z
+        return self.contact(fraction, (lo+hi)/2)
+
+
 @dataclass(frozen=True)
-class ObliqueCone:
+class ObliqueCone(SectionCone):
     diameter: float = 300.
     low: float = 160.
     high: float = 260.
@@ -39,17 +85,6 @@ class ObliqueCone:
             raise ValueError("Слишком крутой срез у нахлёста. Уменьшите перепад высот.")
 
     @property
-    def k(self):
-        return math.tan(math.radians(self.angle/2))
-
-    @property
-    def step(self):
-        return self.thickness*math.hypot(1., self.k)
-
-    def radius(self, z):
-        return self.diameter/2-self.k*z
-
-    @property
     def slope(self):
         return (self.high-self.low)/(self.radius(self.low)+self.radius(self.high))
 
@@ -65,34 +100,25 @@ class ObliqueCone:
     def stock(self):
         return self.max_rim + max(2., self.thickness) + self.extra
 
-    @property
-    def shell(self):
-        return Parameters.for_cone(self.diameter, 2*self.radius(self.stock), self.stock,
-                                   self.thickness, self.lap)
-
-    @property
-    def direction(self):
-        b = -math.radians(self.seam)
-        return math.cos(b), math.sin(b)
-
     def plane(self, x, y):
         dx, dy = self.direction
         return self.axis+self.slope*(x*dx+y*dy)
 
-    def contact(self, fraction, z):
-        r = self.radius(z)
-        a = fraction*self.lap/r
-        return r*math.cos(a), r*math.sin(a), z
+    def rim_height(self, theta):
+        gradient = self.slope*math.cos(theta+math.radians(self.seam))
+        return (self.axis+gradient*self.diameter/2)/(1+self.k*gradient)
 
-    def end(self, fraction):
-        lo, hi = self.low, self.high
-        for _ in range(52):
-            x, y, z = self.contact(fraction, (lo+hi)/2)
-            if z < self.plane(x, y):
-                lo = z
-            else:
-                hi = z
-        return self.contact(fraction, (lo+hi)/2)
+    cut_name = "Косой срез конуса"
+    face_sides = {1}
+
+    def face_side(self, point, normal):
+        x, y, z = point
+        nx, ny, nz = normal
+        dx, dy = self.direction
+        if (abs(z-self.plane(x, y)) > .001 or
+                math.hypot(nx+nz*dx*self.slope, ny+nz*dy*self.slope) >= 1e-6):
+            raise ValueError("Положение косого среза конуса")
+        return 1
 
     def contour(self):
         r = self.diameter/2+2*self.step+5.
@@ -104,11 +130,17 @@ class ObliqueCone:
 
 
 def flat_section(p, theta):
+    return _flat_point(p, theta, p.rim_height(theta))
+
+
+def flat_base(p, theta):
+    return _flat_point(p, theta, 0.)
+
+
+def _flat_point(p, theta, z):
     """Develop the outside rim on the main arc from the fixed seam generator."""
     alpha = math.radians(p.angle/2)
     sin, cos = math.sin(alpha), math.cos(alpha)
-    gradient = p.slope*math.cos(theta+math.radians(p.seam))
-    z = (p.axis+gradient*p.diameter/2)/(1+p.k*gradient)
     base = (p.diameter-p.thickness*cos)/(2*sin)
     rho = base-z/cos
     along = base-rho*math.cos(theta*sin)
