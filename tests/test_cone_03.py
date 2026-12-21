@@ -121,6 +121,23 @@ class ObliqueConeTests(unittest.TestCase):
         self.assertFalse(el.same(m, replace(m, fingerprint=(2,))))
         self.assertFalse(el.same(m, replace(m, B=m.B+.0001)))
 
+    def test_profile_and_trim_edits_invalidate_open_form(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import patch
+        from razvertka.elements.cone_03 import reader
+        from razvertka.elements.cone_02.reader import Shell
+        shell = Shell(150., 263., 2., 15.)
+        cut = NS(Depth=lambda side: 302.)
+        entries = [("profile", (9.,)), ("trimSketch", (20.,)), ("sectionSketch", (30.,))]
+        with patch.object(reader, "_fingerprint", side_effect=lambda _: (shell, entries.copy())):
+            first = reader.sketch_state(None, cut)
+            for i, (role, points) in enumerate(entries):
+                entries[i] = (role, (points[0]-1.,))
+                self.assertNotEqual(reader.sketch_state(None, cut), first)
+                entries[i] = (role, points)
+            cut.Depth = lambda side: 302. if side else 310.
+            self.assertNotEqual(reader.sketch_state(None, cut), first)
+
     def test_adapter_and_record(self):
         from types import SimpleNamespace
         from razvertka.elements.cone_03.adapter import Cone3

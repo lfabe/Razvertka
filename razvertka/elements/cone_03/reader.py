@@ -6,7 +6,7 @@ from geometry import Parameters
 from ruled_lap_v24 import WindowsCom, checked, coords, model_objects
 from ..cone_02.contact import check_basis, check_transition, contact_edge
 from ..cone_02.roles import _items
-from ..cone_02.reader import _body_parameters, _read_shell, _folded
+from ..cone_02.reader import _fingerprint, _folded
 from ..cylinder_02.reader import check_depth
 from .geometry import ObliqueCone, read_plane
 from .adapter import Cone3, tolerance
@@ -79,6 +79,13 @@ def check_contact(com, cones, p, cut):
                     "Контакт нахлёста у косого среза")
 
 
+def sketch_state(snapshot, cut):
+    # Neither the visible dimensions nor the section alone reveal a change
+    # to the stock profile or to the part of the trim outside the material.
+    shell, sketches = _fingerprint(snapshot)
+    return shell, (tuple(sketches), cut.Depth(True), cut.Depth(False))
+
+
 def measure(doc, snapshot, record):
     basis = record.input["basis"]
     saved = dict(record.input, L=record.seam["width"])
@@ -88,17 +95,15 @@ def measure(doc, snapshot, record):
         com = WindowsCom()
         q = com.query
         roles = snapshot.roles
-        shell = _read_shell(snapshot, *_body_parameters(snapshot, {}))
+        cut = q(roles["sectionCut"], "ICutExtrusion")
+        shell, fingerprint = sketch_state(snapshot, cut)
         stock = shell.height
         check_basis(shell, q(roles["shell"], "ISheetMetalBody"))
         values.update(D=shell.dimensions(basis)[0], A=shell.draft*2, s=shell.thickness)
-        cut = q(roles["sectionCut"], "ICutExtrusion")
         check_depth(cut, shell.radius+shell.thickness*math.hypot(1, shell.slope))
         edges = model_objects(com, q(roles["sectionSketch"], "IFeature7"), 7, "IEdge")
         checked(all(e.IsSketchEdge and e.IsStraight for e in edges), "Эскиз среза конуса")
         lines = [(coords(e.GetPoint(True)), coords(e.GetPoint(False))) for e in edges]
-        fingerprint = (tuple(sorted(tuple(round(x, 7) for x in pt) for line in lines for pt in line)),
-                       cut.Depth(True), cut.Depth(False))
         with _folded(doc, snapshot, record, _surfaces) as read:
             points, cones, section = read(shell)
             width = (min(w for _, w in points)+max(w for _, w in points))/2
