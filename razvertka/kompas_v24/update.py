@@ -32,6 +32,7 @@ class BuildContext:
     mark: object = None
     stack: object = None
     created: object = None
+    notice: str = ""
 
     def create_part(self):
         if self.before is not None or self.created is not None or self.stack is None:
@@ -55,6 +56,7 @@ class Snapshot:
     roles: tuple
     foreign: tuple
     structure: tuple
+    notice: str = field(default="", compare=False)
 
 
 def capture(session, *, catalog=None) -> Snapshot:
@@ -179,7 +181,7 @@ def _apply(session, before, request, catalog):
             _check_result(current, result, candidate, request, params, refs)
             # Closing the sketch clears the selection made by a rebuild.
             tree.highlight_issues(result.document, result.tree)
-        return result
+        return replace(result, notice=context.notice) if context.notice else result
 
 
 def repair_record(session, old, candidate):

@@ -35,6 +35,8 @@ class StandaloneTests(unittest.TestCase):
                    "razvertka.elements.cylinder_05.reader"}
         modules.update("razvertka.elements.cone_01."+name
                             for name in ("adapter", "form", "model", "solid", "blank", "export"))
+        modules.update("razvertka.elements.cone_03."+name
+                                for name in ("adapter", "form", "model", "geometry", "reader"))
         check_runtime(dependencies, modules)
         for missing in dependencies:
             with self.assertRaisesRegex(ValueError, missing):
@@ -43,6 +45,9 @@ class StandaloneTests(unittest.TestCase):
             check_runtime(dependencies, modules - {"cone_dialog"})
         with self.assertRaisesRegex(ValueError, "cylinder_01"):
             check_runtime(dependencies, modules - {"razvertka.elements.cylinder_01.model"})
+        for name in ("adapter", "form", "model", "geometry", "reader"):
+            with self.assertRaisesRegex(ValueError, "cone_03"):
+                check_runtime(dependencies, modules - {f"razvertka.elements.cone_03.{name}"})
         for name in ("form", "model", "reader"):
             for element in ("cylinder_02", "cylinder_03", "cylinder_04", "cylinder_05"):
                 with self.assertRaisesRegex(ValueError, element):

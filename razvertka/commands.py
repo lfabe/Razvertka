@@ -43,6 +43,8 @@ def _success(result, before):
     code = "UPDATED" if before else "CREATED"
     message = "Деталь перестроена." if before else "Деталь создана."
     lines = [message + " Сохраните её в КОМПАСе."]
+    if getattr(result, "notice", ""):
+        lines.append(result.notice)
     for issue in result.tree.issues:
         reason = "объекты не пересекаются (32)" if issue.error == 32 else f"код КОМПАСа {issue.error}"
         lines.append(f"«{issue.name}» — {reason}")

@@ -38,6 +38,8 @@ def check_runtime(dlls, modules):
                         "razvertka.elements.cylinder_05.reader"}
     required_modules.update("razvertka.elements.cone_01."+name
                             for name in ("adapter", "form", "model", "solid", "blank", "export"))
+    required_modules.update("razvertka.elements.cone_03."+name
+                            for name in ("adapter", "form", "model", "geometry", "reader"))
     missing = (required - dlls) | (required_modules - modules)
     if missing:
         raise ValueError("Incomplete worker: " + ", ".join(sorted(missing)))

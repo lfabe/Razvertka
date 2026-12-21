@@ -101,7 +101,7 @@ class CommandsTests(unittest.TestCase):
         prompt = self.ask.call_args.args[1]
         self.assertFalse(prompt.edit)
         self.assertEqual([page.key for page in prompt.pages],
-                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03", "cylinder.04", "cylinder.05", "cone.01"])
+                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03", "cylinder.04", "cylinder.05", "cone.01", "cone.03"])
         data = prompt.pages[0].inputs
         self.assertEqual(data, dict(basis="outer", D=300, d=80, H=400, s=2, L=6))
         self.create.assert_not_called()
@@ -129,6 +129,14 @@ class CommandsTests(unittest.TestCase):
             self.assertEqual(result.code, "EXPORT_FAILED")
             self.assertTrue(result.warning)
             self.assertIn("disk", result.message)
+
+    def test_build_notice_and_foreign_error_are_both_reported(self):
+        self.before.notice = "Отклонение среза 0,022 мм"
+        self.before.tree.issues = [NS(name="Отверстие", error=32)]
+        result = commands._success(self.before, None)
+        self.assertIn(self.before.notice, result.message)
+        self.assertIn("Отверстие", result.message)
+        self.assertTrue(result.warning)
 
     def test_actual_inner_state_and_cancel(self):
         self.run_command()

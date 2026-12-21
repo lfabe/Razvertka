@@ -1,5 +1,6 @@
 """Shared commands. Only element adapters see the geometry API."""
 from contextlib import ExitStack
+from dataclasses import replace
 
 from razvertka.catalog import prepare_inputs, application_catalog
 from razvertka.kompas_v24 import storage, update
@@ -34,7 +35,7 @@ def create(session, key, inputs, flat, *, catalog=None):
             if (result.document is not doc or result.record != record or not actual.complete
                     or actual.changes or actual.unfolded != flat or not element.matches(actual, params)):
                 raise RuntimeError("Контрольное чтение не подтвердило построение.")
-            return result
+            return replace(result, notice=context.notice) if context.notice else result
         except Exception as exc:
             # The caller may have switched tabs. Never close or save an uncertain document.
             if context.created is None:

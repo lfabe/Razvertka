@@ -3,39 +3,32 @@
 Run with python -m probes.v24.cone_03_trial. No production catalog changes.
 """
 from pathlib import Path
-from unittest.mock import patch
 from uuid import uuid4
 
 from razvertka import workflow
 from razvertka.catalog import application_catalog
-from razvertka.elements.cone_03.adapter import Cone3
 from razvertka.kompas_v24.session import Launch, connect
 from ruled_lap_v24 import WindowsCom, checked
 
 
 def trial(session, folder):
-    element = Cone3()
-    registry = application_catalog()
-    if element.key not in {item.key for item in registry.list_ready()}:
-        registry.register(element)
-    # The tree and copy readers also validate the document using the default registry.
-    with patch("razvertka.record.application_catalog", return_value=registry):
-        initial = element.form().inputs
-        result = workflow.create(session, element.key, initial, False, catalog=registry)
-        print("created", result.measurement)
-        for flat, data in ((True, dict(initial, H1=145., H2=245., B=90.)),
-                           (False, dict(initial, D=330., A=35., B=180., L=7.))):
-            result = workflow.edit(session, result, data, flat, catalog=registry)
-            checked(result.measurement.complete and result.measurement.unfolded == flat and
-                    result.element.matches(result.measurement, element.prepare(data)),
-                    "Повторное чтение после изменения")
-            print("edited", result.measurement)
-        session.assert_current()
-        path = folder/"cone-03.m3d"
-        checked(not path.exists(), "Новый файл")
-        session.document.SaveAs(str(path))
-        session.assert_current()
-        checked(path.is_file() and Path(session.document.PathName) == path, "Сохранение детали")
+    element = application_catalog().get("cone.03")
+    initial = element.form().inputs
+    result = workflow.create(session, element.key, initial, False)
+    print("created", result.measurement, result.notice)
+    for flat, data in ((True, dict(initial, H1=145., H2=245., B=90.)),
+                       (False, dict(initial, D=330., A=35., B=180., L=7.))):
+        result = workflow.edit(session, result, data, flat)
+        checked(result.measurement.complete and result.measurement.unfolded == flat and
+                result.element.matches(result.measurement, element.prepare(data)),
+                "Повторное чтение после изменения")
+        print("edited", result.measurement, result.notice)
+    session.assert_current()
+    path = folder/"cone-03.m3d"
+    checked(not path.exists(), "Новый файл")
+    session.document.SaveAs(str(path))
+    session.assert_current()
+    checked(path.is_file() and Path(session.document.PathName) == path, "Сохранение детали")
 
 
 def main():

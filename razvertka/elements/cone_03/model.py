@@ -10,8 +10,8 @@ from razvertka.kompas_v24.tree import rebuild_and_inspect
 from ..cone_02.edit import _body, change_shell
 from ..cone_02.roles import cone_roles
 from ..cylinder_02.model import apply_cut
-from .geometry import flat_section
-from .reader import check_contact
+from .geometry import flat_section, rim_error
+from .reader import check_contact, cut_curves
 
 
 def _section(com, context, part, p, roles):
@@ -46,17 +46,35 @@ def _check_cut(com, roles, p):
     cad.checked(faces, "Поверхности среза конуса")
 
 
-def _check_flat(com, root, p):
+def _check_flat(com, root, p, cut):
     shell = p.shell
     cad.check_flat(com, root, 4, shell)
-    # The large arc precedes the two tangent arcs that raise the lip.
-    # Sample only its cut edge, with no cylindrical approximation.
-    arc = math.tau-2*math.atan(shell.q)
+    # Identify the main outer panel by its normal and the fixed base point.
     faces = cad.model_objects(com, root, 6, "IFace")
-    for i in range(41):
-        point = flat_section(p, arc*i/40)
-        cad.checked(any(0 <= f.GetDistanceToPoint(*point) <= .001 for f in faces if not f.IsPlanar),
-                    "Кривая косого среза в развёртке")
+    outer = []
+    for f in faces:
+        if f.IsPlanar:
+            x, _, z = cad.coords(f.GetNormal(.5, .5))
+            if (x+shell.k*z)/shell.s > .999999 and 0 <= f.GetDistanceToPoint(p.diameter/2, 0., 0.) <= .001:
+                outer.append(f)
+    cad.checked(len(outer) == 1, "Основная стенка в развёртке")
+    curves = tuple(cut_curves(com, outer[0], cut))
+    arc = math.tau-2*math.atan(shell.q)
+    for theta in (0., arc):
+        point = flat_section(p, theta)
+        cad.checked(any(0 <= c.GetDistanceToPoint(*point) <= .001 for c in curves),
+                    "Концы линии среза в развёртке")
+    # v24 approximates this edge when it unrolls the body. Report the
+    # observed deviation separately from solid contact and sheet thickness.
+    largest = 0.
+    for curve in curves:
+        lo, hi = curve.ParamMin, curve.ParamMax
+        for i in range(401):
+            pt = cad.coords(curve.GetPoint(lo+(hi-lo)*i/400))
+            error = rim_error(p, pt)
+            cad.checked(math.isfinite(error), "Измерение кривой среза")
+            largest = max(largest, error)
+    return largest
 
 
 def build(context, p, roles):
@@ -88,7 +106,7 @@ def build(context, p, roles):
 
     _check_cut(com, roles, p)
     faces = cad.model_objects(com, body(), 6, "IFace")
-    check_contact([f for f in faces if f.IsCone], p)
+    check_contact(com, [f for f in faces if f.IsCone], p, roles["sectionCut"].Reference)
     shell = p.shell
     mid = p.low/2
     anchor = (shell.R(mid)-shell.radial_step()/2, 0., mid)
@@ -96,11 +114,12 @@ def build(context, p, roles):
     cad.checked(len(fixed) == 1, "Неподвижная грань у продольного шва")
     unfold.FixedFaces = fixed[0]
     cad.checked(unfold.UpdateParam() and unfold.IsCreated, "Параметры развёртки")
+    deviation = 0.
     for cycle in range(2):
         session.assert_current()
         unfold.Unfold = True
         cad.checked(unfold.Unfold, "Развёртка конуса с косым срезом")
-        _check_flat(com, body(), p)
+        deviation = max(deviation, _check_flat(com, body(), p, roles["sectionCut"].Reference))
         if cycle == 0 or not context.flat:
             unfold.Unfold = False
             cad.checked(not unfold.Unfold, "Возврат к конусу")
@@ -110,4 +129,7 @@ def build(context, p, roles):
     else:
         doc = session.document
         com.fit(doc, com.query(doc, "IKompasDocument3D"), context.flat, shell)
+    value = f"{deviation:.4f}".replace(".", ",")
+    context.notice = ("На основной стенке штатной развёртки максимальное отклонение "
+                      f"среза от расчёта в проверенных точках — {value} мм.")
     return roles

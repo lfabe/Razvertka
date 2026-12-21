@@ -5,6 +5,7 @@ import math
 from geometry import Parameters
 from ruled_lap_v24 import WindowsCom, checked, coords, model_objects
 from ..cone_02.contact import check_basis, check_transition, contact_edge
+from ..cone_02.roles import _items
 from ..cone_02.reader import _body_parameters, _read_shell, _folded
 from ..cylinder_02.reader import check_depth
 from .geometry import ObliqueCone, read_plane
@@ -45,19 +46,35 @@ def _surfaces(snapshot):
     root = com.query(snapshot.roles["shell"].Part, "IFeature7")
 
     def read(shell):
-        return contact_edge(com, root, snapshot.roles["cut"].Reference, shell)
+        points, cones = contact_edge(com, root, snapshot.roles["cut"].Reference, shell)
+        return points, cones, snapshot.roles["sectionCut"].Reference
     return read
 
 
-def check_contact(cones, p):
+def cut_curves(com, face, cut):
+    for raw in _items(face.LimitingEdges):
+        edge = com.query(raw, "IEdge")
+        if com.query(edge.Owner, "IModelObject").Reference == cut:
+            yield edge.MathCurve
+
+
+def check_contact(com, cones, p, cut):
     # Both surfaces contain the full contact strip from the base to the plane.
     pair = sorted(cones, key=lambda f: f.GetDistanceToPoint(*p.contact(.5, 0.)))[:2]
     checked(len(pair) == 2, "Контактные грани")
+    # IFace.GetDistanceToPoint measures a trimmed surface approximately at
+    # the boundary. Test both 3D edges of the actual cut there instead.
+    rims = [tuple(cut_curves(com, face, cut)) for face in pair]
     for i in range(41):
         fraction = i/40
-        end = p.end(fraction)[2]
-        for z in (0., end/2, end):
-            point = p.contact(fraction, z)
+        target = p.end(fraction)
+        checked(all(any(0 <= curve.GetDistanceToPoint(*target) <= .001 for curve in rim)
+                    for rim in rims), "Обе кромки нахлёста у косого среза")
+    # Sample the full height, including the narrowing strip at the rim.
+    for fraction in (.01, .5, .99):
+        height = p.end(fraction)[2]
+        for i in range(41):
+            point = p.contact(fraction, height*i/41)
             checked(all(0 <= f.GetDistanceToPoint(*point) <= .001 for f in pair),
                     "Контакт нахлёста у косого среза")
 
@@ -83,7 +100,7 @@ def measure(doc, snapshot, record):
         fingerprint = (tuple(sorted(tuple(round(x, 7) for x in pt) for line in lines for pt in line)),
                        cut.Depth(True), cut.Depth(False))
         with _folded(doc, snapshot, record, _surfaces) as read:
-            points, cones = read(shell)
+            points, cones, section = read(shell)
             width = (min(w for _, w in points)+max(w for _, w in points))/2
             if abs(width-saved["L"]) <= .001:
                 width = saved["L"]
@@ -95,7 +112,7 @@ def measure(doc, snapshot, record):
             cone = replace(cone, extra=stock-cone.stock)
             check_transition(com, roles["profile"], body)
             values["L"] = check_width(points, cone)
-            check_contact(cones, cone)
+            check_contact(com, cones, cone, section)
     except Exception as exc:
         errors["model"] = str(exc) or "Не удалось измерить конический патрубок."
     changes = {k: (saved[k], v) for k, v in values.items()

@@ -7,6 +7,12 @@ from razvertka.elements.cone_03.geometry import ObliqueCone, read_plane
 
 
 class ObliqueConeTests(unittest.TestCase):
+    def test_reference_part_from_native_command_213(self):
+        p = ObliqueCone(400, 150, 300, 45, 45, 1, 6)
+        r, _, height = p.end(0)
+        self.assertAlmostEqual(height, 287.462716-.382683, delta=.000002)
+        self.assertAlmostEqual(r, math.hypot(57.337562, 57.337562), delta=.000002)
+
     def test_section_formula_from_help(self):
         p = ObliqueCone()
         k = math.tan(math.radians(p.angle/2))
@@ -57,6 +63,19 @@ class ObliqueConeTests(unittest.TestCase):
         self.assertAlmostEqual(near.end(1)[2], 160.009995, places=6)
         self.assertLess(near.max_rim, near.stock)
         self.assertGreater(near.shell.top, 2*near.step)
+
+    def test_flat_rim_error_uses_observed_polar_angle(self):
+        from razvertka.elements.cone_03.geometry import flat_section, rim_error
+        for p in (ObliqueCone(), ObliqueCone(diameter=400., angle=50., seam=270.)):
+            for theta in (0., 2., 5.5):
+                pt = flat_section(p, theta)
+                self.assertAlmostEqual(rim_error(p, pt), 0.)
+                alpha = math.radians(p.angle/2)
+                v = (math.sin(alpha)*math.cos(theta*math.sin(alpha)),
+                     math.sin(theta*math.sin(alpha)),
+                     -math.cos(alpha)*math.cos(theta*math.sin(alpha)))
+                shifted = tuple(x+.023*y for x,y in zip(pt,v))
+                self.assertAlmostEqual(rim_error(p, shifted), .023)
 
     def test_flat_section_is_on_tangent_plane_and_preserves_generators(self):
         from razvertka.elements.cone_03.geometry import flat_section
@@ -121,6 +140,29 @@ class ObliqueConeTests(unittest.TestCase):
         for bad in (dict(A=True), dict(B="nan"), dict(H1=""), dict(basis="unknown")):
             with self.assertRaises(ValueError):
                 el.prepare(dict(data, **bad))
+
+    def test_cut_contact_uses_both_true_section_edges(self):
+        from types import SimpleNamespace as NS
+        from razvertka.elements.cone_03.reader import check_contact
+        p = ObliqueCone()
+        def face(offset):
+            edge = NS(Owner=NS(Reference=42),
+                      MathCurve=NS(GetDistanceToPoint=lambda *pt: offset))
+            # v24's face-distance reports a few microns of trim error at the
+            # boundary even when the 3D edge itself is accurate.
+            def distance(x, y, z):
+                return .003 if abs(z-p.plane(x,y)) < 1e-6 else 0.
+            return NS(GetDistanceToPoint=distance, LimitingEdges=(edge,))
+        com = NS(query=lambda obj, name: obj)
+        check_contact(com, [face(0.), face(.0005)], p, 42)
+        damaged = face(0.)
+        damaged.GetDistanceToPoint = lambda x, y, z: .01 if 50 < z < 60 else 0.
+        with self.assertRaises(RuntimeError):
+            check_contact(com, [damaged, face(0.)], p, 42)
+        with self.assertRaises(RuntimeError):
+            check_contact(com, [face(.003), face(0.)], p, 42)
+        with self.assertRaises(RuntimeError):
+            check_contact(com, [face(0.), face(0.)], p, 43)
 
     def test_contact_measurement_includes_the_endpoint(self):
         from razvertka.elements.cone_03.reader import check_width

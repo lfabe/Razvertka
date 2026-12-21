@@ -115,6 +115,19 @@ def flat_section(p, theta):
     return p.diameter/2-along*sin, rho*math.sin(theta*sin), along*cos
 
 
+def rim_error(p, point):
+    """Compare at the observed polar angle. API7 uses a spline for the developed cut."""
+    alpha = math.radians(p.angle/2)
+    sin, cos = math.sin(alpha), math.cos(alpha)
+    x, y, z = point
+    base = (p.diameter-p.thickness*cos)/(2*sin)
+    radial = base-((p.diameter/2-x)*sin+z*cos)
+    angle = math.atan2(y, radial)
+    if angle < -1e-9:
+        angle += math.tau
+    return math.dist(point, flat_section(p, angle/sin))
+
+
 def read_plane(lines, shell):
     """Recover both elevations from the actual inclined segment, not its extended ends."""
     inclined = [(a, b) for a, b in lines if abs(a[2]-b[2]) > .001 and math.dist(a[:2], b[:2]) > .001]
