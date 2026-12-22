@@ -71,6 +71,18 @@ class RidgeConeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read_section(lines, p.shell,b+15)
 
+    def test_invalid_ridge_points_to_the_pipe_axis_and_rotated_sketch(self):
+        from razvertka.elements.cone_04.geometry import read_section
+        p = self.p
+        points = p.contour()
+        dx, dy = p.direction
+        points[1] = (dx, dy, p.height)
+        lines = list(zip(points, points[1:]+points[:1]))
+        with self.assertRaisesRegex(ValueError, "ось патрубка"):
+            read_section(lines, p.shell, p.seam)
+        with self.assertRaisesRegex(ValueError, "плоскости эскиза"):
+            read_section(lines, p.shell, p.seam + 5)
+
     def test_reject_before_creating_stock(self):
         for values in [dict(height=105.5), dict(left=90), dict(left=-1), dict(right=0,left=0),
                        dict(height=560), dict(angle=0), dict(angle=180), dict(lap=90),

@@ -33,14 +33,14 @@ class Measurement:
 def read_ridge(lines, stock, limit):
     points = [pt for segment in lines for pt in segment]
     if len(points) != 10 or any(abs(y) > TOL for _, y, _ in points):
-        raise ValueError("Ожидается замкнутый контур из пяти отрезков на ZX.")
+        raise ValueError("Ожидается замкнутый контур из пяти отрезков в плоскости эскиза срезов.")
     left = min(x for x, _, _ in points)
     right = max(x for x, _, _ in points)
     if left >= -limit or right <= limit:
         raise ValueError("Срезы не охватывают всю ширину обечайки.")
     centers = [z for x, _, z in points if abs(x) <= TOL]
     if len(centers) != 2:
-        raise ValueError("Линия стыка срезов должна проходить через ось цилиндра.")
+        raise ValueError("Линия стыка срезов должна проходить через ось патрубка.")
     margin = min(centers)
     zl, zr = (min(z for x, _, z in points if abs(x-side) <= TOL) for side in (left, right))
     end = max(z for _, _, z in points)
