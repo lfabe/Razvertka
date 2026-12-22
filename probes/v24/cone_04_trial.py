@@ -1,7 +1,5 @@
 """Run with permission in an empty KOMPAS v24 session. Only touch a new test part."""
-from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
 from uuid import uuid4
 
 from razvertka import workflow
@@ -11,18 +9,8 @@ from razvertka.kompas_v24.session import Launch, connect
 from ruled_lap_v24 import WindowsCom, checked
 
 
-@contextmanager
-def trial_catalog():
+def trial(session, folder):
     catalog = application_catalog()
-    if Cone4.key not in {el.key for el in catalog.list_ready()}:
-        catalog.register(Cone4())
-    # Storage checks on the hidden folded copy use Record's default catalog.
-    # Keep this registration local to the probe process until v24 acceptance.
-    with patch("razvertka.record.application_catalog", return_value=catalog):
-        yield catalog
-
-
-def trial(session, folder, catalog):
     element = catalog.get(Cone4.key)
     initial = element.form().inputs
     result = workflow.create(session, element.key, initial, False, catalog=catalog)
@@ -58,9 +46,9 @@ def main():
     folder = Path(__file__).resolve().parents[2]/"build"/"stage1"/"runs"/f"K4-{request.nonce.hex[:8]}"
     folder.mkdir(parents=True)
     print(folder)
-    with trial_catalog() as registry, connect(request) as session:
+    with connect(request) as session:
         try:
-            trial(session, folder, registry)
+            trial(session, folder)
         finally:
             doc = session.document
             if doc is not None:

@@ -47,19 +47,24 @@ def _ordered_lines(remaining, points, allow_horizontal=False):
         line, reverse = matches[0]
 
 
-def _contour(com, sketch, contour, mark, allow_horizontal=False):
+def project_contour(sketch, contour):
     points = []
     for point in contour:
         ok, u, v = sketch.GetPointProjectionToXY(*point)
         checked(ok, "Проекция контура на плоскость среза")
         points.append((u, v))
+    return points
+
+
+def _contour(com, sketch, contour, mark, allow_horizontal=False, original_points=None):
+    points = project_contour(sketch, contour)
     with edit_sketch(com, sketch) as (_, geo):
         if mark is None:
             lines = [(geo.LineSegments.Add(), False) for _ in points]
         else:
             checked(geo.LineSegments.Count == len(points), "Число сторон эскиза среза")
             remaining = [com.query(geo.LineSegments.Item(i), "ILineSegment") for i in range(len(points))]
-            lines = list(_ordered_lines(remaining, points, allow_horizontal))
+            lines = list(_ordered_lines(remaining, original_points or points, allow_horizontal))
         for (line, reverse), a, b in zip(lines, points, points[1:]+points[:1]):
             if reverse:
                 a, b = b, a
@@ -75,7 +80,8 @@ def trim(com, context, part, p, roles):
     apply_cut(com, context, part, p, roles, "slope", part.DefaultObject(2), contour, "Косой срез")
 
 
-def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *, allow_horizontal=False):
+def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *,
+              allow_horizontal=False, original_points=None):
     q = com.query
     container = q(part, "IModelContainer")
     if not context.before:
@@ -86,7 +92,7 @@ def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *, all
         roles[prefix+"Sketch"] = q(sketch, "IModelObject")
     else:
         sketch = q(roles[prefix+"Sketch"], "ISketch")
-    _contour(com, sketch, contour, context.mark, allow_horizontal)
+    _contour(com, sketch, contour, context.mark, allow_horizontal, original_points)
     context.session.assert_current()
     if not context.before:
         cut = q(container.Extrusions.Add(26), "ICutExtrusion")

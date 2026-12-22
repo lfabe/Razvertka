@@ -109,6 +109,33 @@ class TreeTests(unittest.TestCase):
         self.assertTrue(caught.exception.reason)
         self.assertEqual(api.writes, [])
 
+    def test_section_contour_must_match_the_cone_type(self):
+        from dataclasses import replace
+        for element, sides in (("cone.03", 4), ("cone.04", 5)):
+            api = Cone()
+            plane = Object(api, 15, Part=api.part)
+            sketch = Object(api, 5, Part=api.part)
+            cut = Object(api, 26, Part=api.part, Sketch=sketch, Cut=False, Direction=2)
+            api.roles.update(sectionPlane=plane, sectionSketch=sketch, sectionCut=cut)
+            api.record = replace(api.record, element=element,
+                                 features={k: str(v.Reference) for k,v in api.roles.items()})
+            for obj, parents in ((plane, [api.system[2], api.system[73]]),
+                                 (sketch, [api.system[4], plane]), (cut, [sketch])):
+                api.part.nested.append(obj)
+                api.objects.append(obj)
+                obj.parents.extend(parents)
+                for parent in parents:
+                    parent.children.append(obj)
+            for kind in [7, 8, 8]*sides:
+                item = Object(api, kind, Part=api.part)
+                item.Owner = sketch
+                api.objects.append(item)
+            api.writes.clear()
+            self.assertEqual(api.check().roles, api.roles)
+            other = "cone.03" if sides == 5 else "cone.04"
+            api.record = replace(api.record, element=other)
+            self.reject(api, "UNVERIFIED_TREE")
+
     def test_clean_tree(self):
         for flat in (False, True):
             api = Cone(flat)

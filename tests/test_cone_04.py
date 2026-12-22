@@ -11,6 +11,14 @@ class RidgeConeTests(unittest.TestCase):
         from razvertka.elements.cone_04.geometry import RidgeCone
         self.p = RidgeCone()
 
+    def test_stock_command_214_outer_seam_and_crest(self):
+        # KOMPAS v24.0.7.0, outside edge relative to its raised base.
+        p = replace(self.p, diameter=400., height=300., angle=45., thickness=1.)
+        r, _, z = p.end(0)
+        self.assertAlmostEqual(r, math.hypot(67.3700467, 67.3700467), delta=1e-6)
+        self.assertAlmostEqual(z, 253.2096689-.3826834, delta=1e-6)
+        self.assertAlmostEqual(p.radius(p.height), 75.7359313, delta=1e-6)
+
     def test_two_slopes_in_the_axial_section(self):
         for b, z in [(0, 190.7591001), (90, 260), (180, 217.1911864), (270, 260)]:
             p = replace(self.p, seam=b)
@@ -164,15 +172,15 @@ class RidgeConeTests(unittest.TestCase):
             check_flat_stations(p,lambda pt: True,lambda pt: False)
 
 
-    def test_trial_catalog_scoped_to_probe(self):
-        from probes.v24.cone_04_trial import trial_catalog
-        from razvertka import record
-        original = record.application_catalog
-        with trial_catalog() as registry:
-            el = registry.get("cone.04")
-            self.assertEqual(record.application_catalog().get(el.key).dimensions,el.dimensions)
-            self.assertEqual(el.prepare(el.form().inputs).geometry,self.p)
-        self.assertIs(record.application_catalog,original)
+    def test_record_decodes_without_a_trial_catalog(self):
+        from uuid import uuid4
+        from razvertka.catalog import application_catalog
+        from razvertka.record import Record, encode, decode
+        el = application_catalog().get("cone.04")
+        params = el.prepare(el.form().inputs)
+        record = Record(str(uuid4()), params.input, params.seam, params.sheet,
+                        {key: str(i) for i,key in enumerate(el.role_types)}, element=el.key)
+        self.assertEqual(decode(encode(record)).parameters(), self.p)
 
     def test_lower_boundary_must_be_an_edge_not_just_a_face(self):
         from types import SimpleNamespace as NS
@@ -181,3 +189,31 @@ class RidgeConeTests(unittest.TestCase):
         com = NS(query=lambda x,interface:x)
         with self.assertRaises(RuntimeError):
             check_boundaries(com,face,self.p,[NS(GetDistanceToPoint=lambda *pt: 0.)])
+
+
+    def test_rotated_sketch_keeps_line_ids_when_local_axes_switch(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace as NS
+        from unittest.mock import patch
+        from razvertka.elements.cylinder_02 import model
+        # v24 swaps sketch axes when crossing onto an orthogonal base plane.
+        old = [(159., 188.), (0., 280.), (-159., 228.), (-159., -5.), (159., -5.)]
+        target = [(260., -159.), (260., 0.), (149., 159.), (-5., 159.), (-5., -159.)]
+        sketch = NS(GetPointProjectionToXY=lambda x,y,z: (True, x, z))
+        com = NS(query=lambda obj, interface: obj)
+        for mask in range(32):
+            lines = []
+            for i, a in enumerate(old):
+                b = old[(i+1)%5]
+                if mask & (1<<i):
+                    a,b = b,a
+                lines.append(NS(X1=a[0], Y1=a[1], X2=b[0], Y2=b[1], Update=lambda: True))
+            geo = NS(LineSegments=NS(Count=5, Item=lambda i: lines[(i+3)%5]))
+            with patch.object(model, "edit_sketch", return_value=nullcontext((None,geo))):
+                model._contour(com, sketch, [(x,0,z) for x,z in target], lambda: None,
+                               original_points=old)
+            for i, line in enumerate(lines):
+                a,b = target[i], target[(i+1)%5]
+                if mask & (1<<i):
+                    a,b = b,a
+                self.assertEqual((line.X1,line.Y1,line.X2,line.Y2), (*a,*b))

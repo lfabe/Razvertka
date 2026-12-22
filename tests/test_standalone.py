@@ -37,7 +37,12 @@ class StandaloneTests(unittest.TestCase):
                             for name in ("adapter", "form", "model", "solid", "blank", "export"))
         modules.update("razvertka.elements.cone_03."+name
                                 for name in ("adapter", "form", "model", "geometry", "reader"))
+        modules.update("razvertka.elements.cone_04."+name
+                       for name in ("adapter", "form", "geometry", "reader"))
         check_runtime(dependencies, modules)
+        for name in ("adapter", "form", "geometry", "reader"):
+            with self.assertRaisesRegex(ValueError, "cone_04"):
+                check_runtime(dependencies, modules - {f"razvertka.elements.cone_04.{name}"})
         for missing in dependencies:
             with self.assertRaisesRegex(ValueError, missing):
                 check_runtime(dependencies - {missing}, modules)

@@ -9,14 +9,19 @@ from razvertka.kompas_v24.profile import sketch_arcs
 from razvertka.kompas_v24.tree import rebuild_and_inspect
 from ..cone_02.edit import _body, change_shell
 from ..cone_02.roles import _items, cone_roles
-from ..cylinder_02.model import apply_cut
+from ..cylinder_02.model import apply_cut, project_contour
 from .geometry import flat_base, flat_section, rim_error
 from .reader import check_contact, cut_curves
 
 
-def _section(com, context, part, p, roles):
+def _section(com, context, part, p, roles, original):
     q = com.query
+    original_points = None
     if context.before:
+        # At cardinal rotations v24 can switch the sketch axes. Identify the
+        # old segments in their own frame before projecting the new contour.
+        sketch = q(roles["sectionSketch"], "ISketch")
+        original_points = project_contour(sketch, original.contour())
         plane = q(roles["sectionPlane"], "IPlane3DByAngle")
     else:
         planes = q(part, "IAuxiliaryGeomContainer").Planes3D
@@ -31,7 +36,8 @@ def _section(com, context, part, p, roles):
     if context.before:
         context.mark()
     context.session.assert_current()
-    apply_cut(com, context, part, p, roles, "section", plane, p.contour(), p.cut_name)
+    apply_cut(com, context, part, p, roles, "section", plane, p.contour(), p.cut_name,
+              original_points=original_points)
 
 
 def _check_cut(com, roles, p):
@@ -97,6 +103,7 @@ def _check_flat(com, root, p, cut):
 def build(context, p, roles):
     session = context.session
     session.assert_current()
+    original = None
     if context.before:
         old = context.before.measurement
         original = context.before.element.prepare(
@@ -114,7 +121,7 @@ def build(context, p, roles):
         roles = cone_roles(session.document)
         unfold = com.query(part, "ISheetMetalContainer").SheetMetalBendUnfoldParameters
     session.assert_current()
-    _section(com, context, part, p, roles)
+    _section(com, context, part, p, roles, original)
     session.assert_current()
     snapshot = rebuild_and_inspect(session, context.before.record) if context.before else None
 

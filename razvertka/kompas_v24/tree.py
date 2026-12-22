@@ -100,7 +100,7 @@ def inspect_tree(doc, record: Record) -> TreeSnapshot:
     try:
         _require(record is not None and storage.read_record(doc) == record,
                  "Запись детали отсутствует или изменилась.")
-        return _inspect(doc, storage.resolve_roles(doc, record), _role_types(record))
+        return _inspect(doc, storage.resolve_roles(doc, record), record)
     except GuardError:
         raise
     except storage.MissingLink as exc:
@@ -111,7 +111,8 @@ def inspect_tree(doc, record: Record) -> TreeSnapshot:
         raise GuardError("UNVERIFIED_TREE", "Не удалось проверить все связи дерева.") from exc
 
 
-def _inspect(doc, roles, required):
+def _inspect(doc, roles, record):
+    required = _role_types(record)
     q = WindowsCom().query
     part = q(doc, "IKompasDocument3D").TopPart
     params = q(part, "ISheetMetalContainer").SheetMetalBendUnfoldParameters
@@ -221,7 +222,8 @@ def _inspect(doc, roles, required):
             continue
         plane = ids.get(prefix+"Plane", defaults[2])
         expected.update({ids[sketch]: {origin, plane}, ids[cut]: {ids[sketch]}})
-        sketches[sketch] = (5, 10) if prefix == "ridge" else (4, 8)
+        ridge = prefix == "ridge" or (prefix == "section" and record.element == "cone.04")
+        sketches[sketch] = (5, 10) if ridge else (4, 8)
         cutter = q(roles[cut], "ICutExtrusion")
         _require(ref(cutter.Sketch) == ids[sketch] and not cutter.Cut and cutter.Direction == 2,
                  "Изменён эскиз или направление косого среза.")
@@ -316,7 +318,7 @@ def repair_link(session, record, role, confirm):
         features.update(storage.feature_ids(doc, {role: obj}))
         _require(len(set(features.values())) == len(required), "Эта операция уже связана с другой ролью.")
         updated = replace(record, revision=record.revision + 1, features=features)
-        snapshot = _inspect(doc, storage.resolve_roles(doc, updated), required)
+        snapshot = _inspect(doc, storage.resolve_roles(doc, updated), updated)
         _require(snapshot.roles[role].Reference == obj.Reference,
                  "Не удалось подтвердить выбранную операцию.")
         return updated, obj.Reference, obj.Name
