@@ -39,7 +39,7 @@ def _point(p, frame, theta, height):
     return origin+complex(math.cos(angle),math.sin(angle))*p.generator(theta)*(height/p.height)
 
 
-def develop(p, *, step=math.radians(.5)):
+def develop(p, *, step=math.radians(.5), native=False):
     """Four contiguous pre-trim strips and 41 points of the intended cut.
 
     For eccentric sections, neutral points under circular outer edges
@@ -47,7 +47,7 @@ def develop(p, *, step=math.radians(.5)):
     """
     if not math.radians(.01) <= step <= math.radians(1.):
         raise ValueError("Шаг проверки должен быть от 0,01° до 1°.")
-    wire,_ = profiles(p)
+    wire,_ = profiles(p,native=native)
     frame = 0j,0.
     strips = []
     for arc in wire:
@@ -64,7 +64,7 @@ def develop(p, *, step=math.radians(.5)):
             t = target
         strips.append(stations)
 
-    lip = lip_circle(p)
+    lip = lip_circle(p,native=native)
     cut = []
     for i in range(41):
         theta, height = landing(p,lip,p.height*(i/40))

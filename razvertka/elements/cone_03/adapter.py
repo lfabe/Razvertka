@@ -46,7 +46,7 @@ class SectionAdapter:
 
     def verify(self, context, roles, params):
         if roles.keys() != self.role_types.keys():
-            raise ValueError("Не подтверждены девять операций конуса.")
+            raise ValueError("Не подтверждён состав операций конуса.")
         if context.before and context.before.roles != tuple(sorted((k, v.Reference) for k, v in roles.items())):
             raise ValueError("Изменились ссылки на операции конуса.")
 

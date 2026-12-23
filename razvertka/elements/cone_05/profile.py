@@ -18,7 +18,7 @@ def _unit(theta):
     return complex(math.cos(theta), math.sin(theta))
 
 
-def lip_circle(p):
+def lip_circle(p, *, native=False):
     """Enclose the required normal offset by one circular arc.
 
     At angle t, the moving section needs an additional support distance
@@ -27,7 +27,7 @@ def lip_circle(p):
     by solving e'' + e = (h'' + h)(middle) - (h'' + h)(t).
     """
     stock = Parameters.for_cone(p.bottom, p.top, p.height, p.thickness, p.lap)
-    start = p.b - (math.radians(.2) if p.offset else 0.)
+    start = p.b - (math.radians(.2) if p.offset or native else 0.)
     end = p.b + math.radians(stock.lead_degrees)
     mid, half = (start+end)/2, (end-start)/2
     u, s = p.u, p.thickness
@@ -49,13 +49,13 @@ def lip_circle(p):
     return Lip(start, end, center, s*w+second+error, 2*error)
 
 
-def profiles(p):
+def profiles(p, *, native=False):
     """Two tangent transitions share endpoints with the main and lip arcs.
 
     Moving each centre by X and reducing every radius by (D-d)/2
     preserves the tangent plane along each corresponding generator.
     """
-    lip = lip_circle(p)
+    lip = lip_circle(p,native=native)
     # For each arc the inner offset at fixed z must retain positive
     # curvature radius. h+h'' = s |g|²/w³ for a unit-height generator g.
     minimum = p.thickness*(1+(p.k+abs(p.u))**2)
@@ -129,8 +129,8 @@ class SectionArc:
 
 def _main_arc(wire):
     main = [a for a in wire if a.length > math.pi*a.radius]
-    if len(wire) != 4 or len(main) != 1:
-        raise ValueError("Требуется основная дуга и три дуги нахлёста.")
+    if len(wire) not in (4, 5) or len(main) != 1:
+        raise ValueError("Не определены основная дуга и дуги нахлёста.")
     arc = main[0]
     others = [pt for item in wire if item is not arc for pt in item.ends]
     free = [p for p in arc.ends if all(math.dist(p,q) > .001 for q in others)]

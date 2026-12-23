@@ -69,6 +69,9 @@ class EccentricCone:
     def neutral(self):
         return self.bottom-self.step, self.top-self.step
 
+    def radial_step(self):
+        return self.step
+
     @property
     def inner(self):
         return self.bottom-2*self.step, self.top-2*self.step

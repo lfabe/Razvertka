@@ -26,9 +26,9 @@ def edit_sketch(com, obj):
 
 
 def update_arcs(com, geo, specs, mark):
-    # Match the four arcs by connectivity, independent of their collection order.
-    checked(geo.Arcs.Count == 4, "Четыре дуги профиля")
-    arcs = [com.query(geo.Arcs.Item(i), "IArc") for i in range(4)]
+    # Match arcs by connectivity, independent of their collection order.
+    checked(geo.Arcs.Count == len(specs) and len(specs) in (4,5), "Число дуг профиля")
+    arcs = [com.query(geo.Arcs.Item(i), "IArc") for i in range(len(specs))]
     ordered = []
     point = None
     while arcs:

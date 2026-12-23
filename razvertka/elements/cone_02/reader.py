@@ -170,7 +170,8 @@ def _fingerprint(tree):
 
 
 @contextmanager
-def _folded(doc, tree, record, reader=None):
+def _folded(doc, tree, record, reader=None, fingerprint=None):
+    fingerprint = fingerprint or _fingerprint
     reader = reader or _surface_reader
     if not tree.unfolded:
         yield reader(tree)
@@ -181,7 +182,7 @@ def _folded(doc, tree, record, reader=None):
     docs = app.Documents
     original = doc.Reference, doc.PathName, doc.Changed
     _require(app.ActiveDocument.Reference == doc.Reference, "Сменилась активная деталь.")
-    before = _fingerprint(tree)
+    before = fingerprint(tree)
     RUNS.mkdir(parents=True, exist_ok=True)
     # KOMPAS can keep the containing directory open even after Close(0).
     path = RUNS / f"V05-{uuid4().hex}.m3d"
@@ -193,14 +194,14 @@ def _folded(doc, tree, record, reader=None):
         try:
             _require(not copy.Visible, "Не подтверждён скрытый режим копии.")
             clone = inspect_tree(copy, record)
-            _require(clone.unfolded and before == _fingerprint(clone),
+            _require(clone.unfolded and before == fingerprint(clone),
                      "Копия не совпала с текущими эскизами и параметрами.")
             top = q(copy, "IKompasDocument3D").TopPart
             params = q(top, "ISheetMetalContainer").SheetMetalBendUnfoldParameters
             params.Unfold = False
             _require(not params.Unfold, "Не удалось свернуть контрольную копию.")
             folded = inspect_tree(copy, record)
-            _require(not folded.unfolded and before == _fingerprint(folded),
+            _require(not folded.unfolded and before == fingerprint(folded),
                      "После сгибания копии изменились эскизы или параметры конуса.")
             yield reader(folded)
         finally:
@@ -209,7 +210,7 @@ def _folded(doc, tree, record, reader=None):
                      app.ActiveDocument.Reference == doc.Reference and
                      storage.read_record(doc) == record and
                      q(part, "ISheetMetalContainer").SheetMetalBendUnfoldParameters.Unfold and
-                     _fingerprint(tree) == before, "Изменилось состояние исходной детали.")
+                     fingerprint(tree) == before, "Изменилось состояние исходной детали.")
     finally:
         path.unlink(missing_ok=True)
 

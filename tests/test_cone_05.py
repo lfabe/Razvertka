@@ -268,3 +268,82 @@ class EccentricTests(unittest.TestCase):
             read_sections(wire(lo,0.),broken)
         with self.assertRaises(ValueError):
             self.p.contact(0.,1.01)
+
+    def test_native_sections_and_cut(self):
+        from razvertka.elements.cone_05.trim import native_profiles, cut_path
+        from razvertka.elements.cone_05.profile import SectionArc, read_sections
+        for x in (0.,60.,90.,120.,-60.):
+            p = replace(self.p, offset=x)
+            wires = native_profiles(p)
+            samples = []
+            for w,z in zip(wires,(0.,p.height)):
+                self.assertEqual(len(w),5)
+                for a,b in zip(w,w[1:]):
+                    self.assertLess(math.dist(a["end"],b["start"]),1e-8)
+                samples.append([SectionArc((*a["center"],z),a["radius"],a["radius"]*math.radians(a["sweep_deg"]),
+                                           tuple((*a[k],z) for k in ("start","end"))) for a in w])
+            self.assertAlmostEqual(read_sections(*samples)["X"],x)
+            points = cut_path(p)
+            self.assertEqual(len(points),49)
+            self.assertLess(points[0].real,0.)
+            self.assertGreater(points[-1].real,p.generator(p.b))
+            self.assertTrue(all(a.real<b.real for a,b in zip(points,points[1:])))
+
+    def test_native_record_and_diameter_basis(self):
+        from razvertka.elements.cone_05.adapter import Cone5
+        from types import SimpleNamespace
+        el = Cone5()
+        inputs = el.form().inputs
+        self.assertEqual(el.prepare(inputs).geometry,self.p)
+        d1,d2 = self.p.inner
+        params = el.prepare(dict(inputs,D=d1,d=d2,basis="inner",X="60,0"))
+        self.assertAlmostEqual(params.geometry.bottom,300.)
+        record = SimpleNamespace(input=params.input,seam=params.seam,sheet=params.sheet,
+                                 features=el.role_types)
+        self.assertEqual(el.unpack(record),params)
+        with self.assertRaises(ValueError):
+            el.prepare(dict(inputs, X=True))
+        with self.assertRaises(ValueError):
+            el.prepare(dict(inputs, L=30., X=270.))
+
+    def test_contact_cannot_be_proved_by_endpoints(self):
+        from razvertka.elements.cone_05.reader import check_spans
+        spans = [[(0,6.,0.),(150.,6.0007,.0005),(300.,6.,0.)]]
+        self.assertEqual(check_spans(self.p,spans),6.)
+        for bad in [(150.,6.01,0.),(150.,6.,-.002),(150.,float("nan"),0.)]:
+            with self.assertRaises(ValueError):
+                check_spans(self.p,[[spans[0][0],bad,spans[0][-1]]])
+        with self.assertRaises(ValueError):
+            check_spans(self.p,[[spans[0][0],spans[0][1]]])
+
+    def test_trim_extends_past_both_outer_rims_on_short_cones(self):
+        from razvertka.elements.cone_05.trim import cut_path, angles
+        for x,bottom in ((0.,300.),(20.,300.),(50.,200.)):
+            p = replace(self.p,height=100.,offset=x,seam=0.,bottom=bottom)
+            points = cut_path(p)
+            self.assertLess(points[0].real,0.)
+            self.assertGreater(points[-1].real,p.generator(angles(p)[0]))
+
+    def test_manual_ruling_is_part_of_snapshot(self):
+        from razvertka.elements.cone_05.reader import rulings
+        from unittest.mock import Mock
+        loft = Mock(EdgesCount=6)
+        loft.GetEdgePointParam.side_effect = lambda i,f: (True,1.,2.,3.,float(i),None)
+        old = rulings(loft)
+        self.assertEqual(loft.GetEdgePointParam.call_count,12)
+        loft.GetEdgePointParam.side_effect = lambda i,f: (True,1.,2.,3.,i+(.01 if i==2 and f else 0.),None)
+        self.assertNotEqual(old,rulings(loft))
+        loft.GetEdgePointParam.side_effect = lambda i,f: (False,0.,0.,0.,0.,None)
+        with self.assertRaises(ValueError):
+            rulings(loft)
+
+    def test_actual_width_uses_live_panel_split_and_cut(self):
+        from razvertka.elements.cone_05.reader import panel_width
+        from razvertka.elements.cone_05.trim import native_profiles
+        for width in (3., 6., 7.):
+            p = replace(self.p, lap=width, seam=359.5)
+            w = native_profiles(p)[0]
+            split = math.radians(sum(a["sweep_deg"] for a in w[:4]))
+            self.assertAlmostEqual(panel_width(p.bottom, split), width)
+        with self.assertRaises(ValueError):
+            panel_width(300., math.tau)

@@ -1,7 +1,7 @@
-"""ID 215. Feasibility of a two-sketch sheet shell BEFORE trimming the lip.
+"""ID 215. Verify the finished part and its native unfold.
 
 Run only with GUI permission in an empty v24 session. Never register this
-trial as an element or use the untrimmed part as a production template.
+trial as an element. --prototype reproduces the rejected four-arc loft.
 """
 from pathlib import Path
 from uuid import uuid4
@@ -39,7 +39,7 @@ def read_wire(com, sketch):
             for e in edges]
 
 
-def trial(session, p, path):
+def prototype(session, p, path):
     lower, upper = profiles(p)
     com = cad.WindowsCom()
     q = com.query
@@ -106,6 +106,28 @@ def trial(session, p, path):
     cad.checked(path.is_file() and Path(doc.PathName)==path, "Сохранение пробы 215")
 
 
+def trial(session, p, path):
+    from razvertka import workflow
+    from razvertka.elements.cone_05.reader import spans_on_lip
+
+    inputs = dict(basis="outer", D=p.bottom, d=p.top, H=p.height,
+                  X=p.offset, B=p.seam, s=p.thickness, L=p.lap)
+    result = workflow.create(session, "cone.05", inputs, False)
+    cad.checked(result.measurement.complete and len(result.roles)==8, "Размеры и связи")
+    com = cad.WindowsCom()
+    root = com.query(result.tree.roles["shell"].Part, "IFeature7")
+    spans = spans_on_lip(com, cad.model_objects(com, root, 6, "IFace"), p)
+    widths = [w for row in spans for _,w,_ in row]
+    gap = max(abs(g) for row in spans for _,_,g in row)
+    print(f"L = {min(widths):.7f}…{max(widths):.7f} мм, отклонение по радиусу до {gap:.7f} мм")
+    print(result.notice)
+    session.assert_current()
+    cad.checked(not path.exists() and not session.document.PathName, "Новая деталь")
+    session.document.SaveAs(str(path))
+    session.assert_current()
+    cad.checked(path.is_file() and Path(session.document.PathName)==path, "Файл детали")
+
+
 def main():
     import argparse
     import win32process
@@ -113,6 +135,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offset", type=float, default=60.)
     parser.add_argument("--seam", type=float, default=45.)
+    parser.add_argument("--prototype", action="store_true")
     args = parser.parse_args()
     p = EccentricCone(offset=args.offset, seam=args.seam)
     app = cad.WindowsCom().attach()
@@ -123,11 +146,12 @@ def main():
     request = Launch("create",pid,hwnd,0,uuid4(),0)
     folder = Path(__file__).resolve().parents[2]/"build"/"stage1"/"runs"/f"K5-{request.nonce.hex[:8]}"
     folder.mkdir(parents=True)
-    path = folder/"untrimmed-215.m3d"
+    path = folder/("untrimmed-215.m3d" if args.prototype else "cone-05.m3d")
     print(path)
     with connect(request) as session:
         try:
-            trial(session,p,path)
+            run = prototype if args.prototype else trial
+            run(session,p,path)
         finally:
             doc = session.document
             if doc is not None:

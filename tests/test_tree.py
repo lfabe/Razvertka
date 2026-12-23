@@ -91,6 +91,39 @@ class Cone:
 
 
 class TreeTests(unittest.TestCase):
+    def test_eccentric_profiles_and_five_bends(self):
+        from dataclasses import replace
+        api = Cone()
+        p = api.part
+        plane = Object(api,14,Part=p)
+        upper = Object(api,5,Part=p)
+        shell = api.roles["shell"]
+        shell.ModelObjectType = 606
+        shell.Sketch2 = upper
+        bend = Object(api,540,Part=p)
+        shell.nested.append(bend)
+        api.roles.update(upperPlane=plane,upperProfile=upper)
+        api.record = replace(api.record,element="cone.05",features=dict.fromkeys(tree.ECCENTRIC_TYPES))
+        p.nested[2:2] = [plane,upper]
+        api.objects.extend([plane,upper,bend])
+        for node, parent in [(plane,api.system[1]),(upper,api.system[4]),(upper,plane),
+                             (shell,upper),(bend,shell)]:
+            node.parents.append(parent)
+            parent.children.append(node)
+        for role,count,vertices in [("profile",1,3),("upperProfile",5,15),("trimSketch",45,90)]:
+            for kind in [7]*count+[8]*vertices:
+                edge = Object(api,kind,Part=p)
+                edge.Owner = api.roles[role]
+                api.objects.append(edge)
+        self.assertEqual(api.check().foreign,())
+        shell.Sketch2 = api.roles["profile"]
+        api.writes.clear()
+        self.reject(api,"UNVERIFIED_TREE")
+        shell.Sketch2 = upper
+        shell.nested.remove(bend)
+        api.writes.clear()
+        self.reject(api,"UNVERIFIED_TREE")
+
     def test_untrimmed_shell_does_not_own_a_users_cut(self):
         from dataclasses import replace
         api = Cone()

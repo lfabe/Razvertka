@@ -15,6 +15,9 @@ INCLINED_TYPES = dict(axisPlane=15, **SHELL_TYPES, baseSketch=5, baseCut=26, top
 TYPES = dict(SHELL_TYPES, unbend=536, trimSketch=5, cut=78, rebend=537)
 APEX_TYPES = dict(TYPES, tipSketch=5, tip=28)
 CONE_SECTION_TYPES = dict(TYPES, sectionPlane=15, sectionSketch=5, sectionCut=26)
+ECCENTRIC_TYPES = dict(profile=5, upperPlane=14, upperProfile=5, shell=606,
+                       unbend=536, trimSketch=5, cut=78, rebend=537)
+ECCENTRIC_SEGMENTS = 48
 DEFAULTS = (1, 2, 3, 4, 71, 72, 73)
 TOPOLOGY = (6, 7, 8)
 BEND, UNFOLD = 540, 538
@@ -28,6 +31,7 @@ class GuardError(RuntimeError):
 
 
 ROLE_NAMES = dict(profile="профиль обечайки", shell="обечайка", unbend="разгибание",
+                  upperPlane="плоскость малого торца", upperProfile="профиль малого торца",
                   slopeSketch="эскиз косого среза", slopeCut="косой срез",
                   ridgeSketch="эскиз левого и правого срезов", ridgeCut="левый и правый срезы",
                   lowerPlane="плоскость нижнего среза", lowerSketch="эскиз нижнего среза",
@@ -89,7 +93,7 @@ def _items(value):
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
     for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES,
-                   TYPES, APEX_TYPES, CONE_SECTION_TYPES):
+                   TYPES, APEX_TYPES, CONE_SECTION_TYPES, ECCENTRIC_TYPES):
         if record.features.keys() == schema.keys():
             return schema
     raise GuardError("UNVERIFIED_TREE", "Неизвестная схема связей детали.")
@@ -189,8 +193,9 @@ def _inspect(doc, roles, record):
     bends = {k for k in nested[shell] if objects[k][0] == BEND}
     unfolds = {k for k in root if objects[k][0] == UNFOLD}
     state_ok = not flat if "tip" in required else params.IsCreated
-    _require(len(bends) == 4 and len(unfolds) == int(flat) and state_ok,
-             "Не подтверждены четыре сгиба или состояние развёртки.")
+    bend_count = 5 if required is ECCENTRIC_TYPES else 4
+    _require(len(bends) == bend_count and len(unfolds) == int(flat) and state_ok,
+             "Не подтверждены сгибы или состояние развёртки.")
     _require(own <= inventory and {origin, *ids.values()} <= root and
              all(objects[k][0] == t for t, k in defaults.items()) and
              set(defaults.values()) - {origin} <= nested[origin],
@@ -231,6 +236,15 @@ def _inspect(doc, roles, record):
         expected.update({ids["trimSketch"]: {origin, shell}, ids["cut"]: {ids["trimSketch"]},
                          ids["unbend"]: {shell}, ids["rebend"]: {shell}})
         sketches["trimSketch"] = (6, 12)
+    if required is ECCENTRIC_TYPES:
+        expected[ids["upperPlane"]] = {defaults[1]}
+        expected[ids["upperProfile"]] = {origin, ids["upperPlane"]}
+        expected[shell].add(ids["upperProfile"])
+        sketches["profile"] = sketches["upperProfile"] = (5, 15)
+        n = ECCENTRIC_SEGMENTS + 3
+        sketches["trimSketch"] = (n, 2*n)
+        loft = q(roles["shell"], "ISheetMetalLinearRuledShell")
+        _require(ref(loft.Sketch2) == ids["upperProfile"], "Изменён второй профиль обечайки.")
     expected.update({k: {shell} for k in bends | unfolds})
     for key, sources in expected.items():
         _require(parents[key] == sources and all(key in children[p] for p in sources),
