@@ -62,7 +62,7 @@ class SectionAdapter:
 
 
 def tolerance(key):
-    return 1e-8 if key in ("A", "B", "C1", "C2") else .001
+    return 1e-8 if key in ("A", "B", "C1", "C2", "E", "F") else .001
 
 
 class Cone3(SectionAdapter):

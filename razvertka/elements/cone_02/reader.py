@@ -154,8 +154,8 @@ def _fingerprint(tree):
     """Compare live sketch coordinates, including the interior of trimmed curves."""
     com = WindowsCom()
     result = []
-    for role in ("profile", "trimSketch", "sectionSketch"):
-        if role == "sectionSketch" and role not in tree.roles:
+    for role in ("profile", "trimSketch", "sectionSketch", "lowerSketch"):
+        if role in ("sectionSketch", "lowerSketch") and role not in tree.roles:
             continue
         feature = com.query(tree.roles[role], "IFeature7")
         sketch_edges = model_objects(com, feature, 7, "IEdge")

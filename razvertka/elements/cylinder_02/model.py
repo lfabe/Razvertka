@@ -12,10 +12,12 @@ def _ordered_lines(remaining, points, allow_horizontal=False):
     # Use both endpoints. Reversing any sketch segment must not reassign it
     # to a different edge when the sketch is updated.
     if allow_horizontal:
-        # On the inclined pipe the rim can be horizontal. The retaining
-        # border always lies further along the closing side than the rim.
-        dx, dy = points[-2][0]-points[-1][0], points[-2][1]-points[-1][1]
+        # Two opposite rims may both be inclined. Project across the
+        # parallel closing sides to find the rims, even after a rotation.
         nx, ny = points[-1][0]-points[0][0], points[-1][1]-points[0][1]
+        dx, dy = -ny, nx
+        if dx*(points[1][0]-points[0][0])+dy*(points[1][1]-points[0][1]) < 0:
+            dx, dy = -dx, -dy
         wide = [e for e in remaining
                 if abs((e.X2-e.X1)*dx+(e.Y2-e.Y1)*dy) > TOL*math.hypot(dx, dy)]
         checked(len(wide) == 2, "Стороны эскиза торца")

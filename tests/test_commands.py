@@ -101,7 +101,7 @@ class CommandsTests(unittest.TestCase):
         prompt = self.ask.call_args.args[1]
         self.assertFalse(prompt.edit)
         self.assertEqual([page.key for page in prompt.pages],
-                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03", "cylinder.04", "cylinder.05", "cone.01", "cone.03", "cone.04", "cone.05"])
+                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03", "cylinder.04", "cylinder.05", "cone.01", "cone.03", "cone.04", "cone.05", "cone.06"])
         data = prompt.pages[0].inputs
         self.assertEqual(data, dict(basis="outer", D=300, d=80, H=400, s=2, L=6))
         self.create.assert_not_called()

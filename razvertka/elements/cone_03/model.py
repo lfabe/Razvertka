@@ -14,14 +14,21 @@ from .geometry import flat_base, flat_section, rim_error
 from .reader import check_contact, cut_curves
 
 
-def _section(com, context, part, p, roles, original):
+def _section(com, context, part, p, roles, original, *, two_rims=False):
     q = com.query
-    original_points = None
+    original_points = {}
+    cuts = [("section", p.contour(), p.cut_name)]
+    if two_rims:
+        # v24 fails to unfold a single retaining extrusion across both
+        # ends when the seam is rotated (error 54). Share only the plane.
+        cuts.append(("lower", p.contour(False), "Нижний торец наклонного конуса"))
     if context.before:
         # At cardinal rotations v24 can switch the sketch axes. Identify the
         # old segments in their own frame before projecting the new contour.
-        sketch = q(roles["sectionSketch"], "ISketch")
-        original_points = project_contour(sketch, original.contour())
+        for prefix, _, _ in cuts:
+            sketch = q(roles[prefix+"Sketch"], "ISketch")
+            contour = original.contour() if prefix == "section" else original.contour(False)
+            original_points[prefix] = project_contour(sketch, contour)
         plane = q(roles["sectionPlane"], "IPlane3DByAngle")
     else:
         planes = q(part, "IAuxiliaryGeomContainer").Planes3D
@@ -35,16 +42,24 @@ def _section(com, context, part, p, roles, original):
     cad.checked(plane.Update() and plane.Valid, "Поворот плоскости среза конуса")
     if context.before:
         context.mark()
-    context.session.assert_current()
-    apply_cut(com, context, part, p, roles, "section", plane, p.contour(), p.cut_name,
-              original_points=original_points)
+    for prefix, contour, name in cuts:
+        context.session.assert_current()
+        apply_cut(com, context, part, p, roles, prefix, plane, contour, name,
+                  original_points=original_points.get(prefix), allow_horizontal=two_rims)
 
 
 def _check_cut(com, roles, p):
-    faces = cad.model_objects(com, com.query(roles["sectionCut"], "IFeature7"), 6, "IFace")
-    cad.checked(all(f.IsPlanar for f in faces), "Плоские грани среза конуса")
-    check_section_faces(p, ((cad.coords(f.GetPoint(.5, .5)), cad.coords(f.GetNormal(.5, .5)))
-                            for f in faces))
+    for key in ("sectionCut", "lowerCut"):
+        if key not in roles:
+            continue
+        faces = cad.model_objects(com, com.query(roles[key], "IFeature7"), 6, "IFace")
+        cad.checked(all(f.IsPlanar for f in faces), "Плоские грани среза конуса")
+        samples = ((cad.coords(f.GetPoint(.5, .5)), cad.coords(f.GetNormal(.5, .5))) for f in faces)
+        if "lowerCut" in roles:
+            cad.checked({p.face_side(*sample) for sample in samples} == {int(key == "sectionCut")},
+                        "Положение торца наклонного конуса")
+        else:
+            check_section_faces(p, samples)
 
 
 def check_section_faces(p, samples):
@@ -100,7 +115,7 @@ def _check_flat(com, root, p, cut):
     return largest
 
 
-def build(context, p, roles):
+def build(context, p, roles, *, two_rims=False, verify_contact=check_contact, verify_flat=_check_flat):
     session = context.session
     session.assert_current()
     original = None
@@ -109,6 +124,9 @@ def build(context, p, roles):
         original = context.before.element.prepare(
             dict(basis=old.basis, **{key: getattr(old, key) for key in context.before.element.dimensions})
         ).geometry
+        if two_rims:
+            original = replace(original, shift=old.shift)
+            p = replace(p, shift=old.shift)
         p = replace(p, extra=old.stock-original.stock)
         com, part, unfold = change_shell(session, context.before, p.shell, context.mark)
     else:
@@ -121,7 +139,7 @@ def build(context, p, roles):
         roles = cone_roles(session.document)
         unfold = com.query(part, "ISheetMetalContainer").SheetMetalBendUnfoldParameters
     session.assert_current()
-    _section(com, context, part, p, roles, original)
+    _section(com, context, part, p, roles, original, two_rims=two_rims)
     session.assert_current()
     snapshot = rebuild_and_inspect(session, context.before.record) if context.before else None
 
@@ -130,9 +148,12 @@ def build(context, p, roles):
 
     _check_cut(com, roles, p)
     faces = cad.model_objects(com, body(), 6, "IFace")
-    check_contact(com, [f for f in faces if f.IsCone], p, roles["sectionCut"].Reference)
+    cut = roles["sectionCut"].Reference
+    if two_rims:
+        cut = (roles["lowerCut"].Reference, cut)
+    verify_contact(com, [f for f in faces if f.IsCone], p, cut)
     shell = p.shell
-    mid = p.low/2
+    mid = (sum(p.boundary(end, 0.)[2] for end in (False, True))/2 if two_rims else p.low/2)
     anchor = (shell.R(mid)-shell.radial_step()/2, 0., mid)
     fixed = [f for f in faces if f.IsPlanar and 0 <= f.GetDistanceToPoint(*anchor) <= .001]
     cad.checked(len(fixed) == 1, "Неподвижная грань у продольного шва")
@@ -143,7 +164,7 @@ def build(context, p, roles):
         session.assert_current()
         unfold.Unfold = True
         cad.checked(unfold.Unfold, "Развёртка конуса с косым срезом")
-        deviation = max(deviation, _check_flat(com, body(), p, roles["sectionCut"].Reference))
+        deviation = max(deviation, verify_flat(com, body(), p, cut))
         if cycle == 0 or not context.flat:
             unfold.Unfold = False
             cad.checked(not unfold.Unfold, "Возврат к конусу")

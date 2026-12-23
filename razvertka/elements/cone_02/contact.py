@@ -6,7 +6,7 @@ from geometry import shell_profile
 from .roles import _items
 
 
-def contact_edge(com, root, cut, shell):
+def contact_edge(com, root, cut, shell, *, trimmed_base=False):
     points, spans = [], []
     cones = [f for f in cad.model_objects(com, root, 6, "IFace") if f.IsCone]
     for face in cones:
@@ -24,9 +24,11 @@ def contact_edge(com, root, cut, shell):
             levels = [z for x, y, z in piece]
             spans.append((min(levels), max(levels)))
             points.extend((z, math.atan2(y, x)*shell.radius_at(z)) for x, y, z in piece)
-    end = 0.
+    # A second cut moves the lower endpoint away from zero. Its actual
+    # elevation is checked by the caller against the measured lower plane.
+    end = None if trimmed_base else 0.
     for lo, hi in sorted(spans):
-        cad.checked(abs(end-lo) <= .001, "Непрерывность кромки")
+        cad.checked(end is None or abs(end-lo) <= .001, "Непрерывность кромки")
         end = hi
     cad.checked(points, "Кромка нахлёста")
     return sorted(points), cones

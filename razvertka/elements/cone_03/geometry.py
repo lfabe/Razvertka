@@ -147,8 +147,8 @@ def _flat_point(p, theta, z):
     return p.diameter/2-along*sin, rho*math.sin(theta*sin), along*cos
 
 
-def rim_error(p, point):
-    """Compare at the observed polar angle. API7 uses a spline for the developed cut."""
+def flat_azimuth(p, point):
+    """Recover the generator azimuth from a point on the developed main wall."""
     alpha = math.radians(p.angle/2)
     sin, cos = math.sin(alpha), math.cos(alpha)
     x, y, z = point
@@ -157,7 +157,12 @@ def rim_error(p, point):
     angle = math.atan2(y, radial)
     if angle < -1e-9:
         angle += math.tau
-    return math.dist(point, flat_section(p, angle/sin))
+    return angle/sin
+
+
+def rim_error(p, point):
+    """Compare at the observed polar angle. API7 uses a spline for the developed cut."""
+    return math.dist(point, flat_section(p, flat_azimuth(p, point)))
 
 
 def read_plane(lines, shell):

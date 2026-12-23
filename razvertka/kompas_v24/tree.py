@@ -15,6 +15,7 @@ INCLINED_TYPES = dict(axisPlane=15, **SHELL_TYPES, baseSketch=5, baseCut=26, top
 TYPES = dict(SHELL_TYPES, unbend=536, trimSketch=5, cut=78, rebend=537)
 APEX_TYPES = dict(TYPES, tipSketch=5, tip=28)
 CONE_SECTION_TYPES = dict(TYPES, sectionPlane=15, sectionSketch=5, sectionCut=26)
+TILTED_CONE_TYPES = dict(CONE_SECTION_TYPES, lowerSketch=5, lowerCut=26)
 ECCENTRIC_TYPES = dict(profile=5, upperPlane=14, upperProfile=5, shell=606,
                        unbend=536, trimSketch=5, cut=78, rebend=537)
 ECCENTRIC_SEGMENTS = 48
@@ -93,7 +94,7 @@ def _items(value):
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
     for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES,
-                   TYPES, APEX_TYPES, CONE_SECTION_TYPES, ECCENTRIC_TYPES):
+                   TYPES, APEX_TYPES, CONE_SECTION_TYPES, TILTED_CONE_TYPES, ECCENTRIC_TYPES):
         if record.features.keys() == schema.keys():
             return schema
     raise GuardError("UNVERIFIED_TREE", "Неизвестная схема связей детали.")
@@ -226,6 +227,8 @@ def _inspect(doc, roles, record):
         if cut not in required:
             continue
         plane = ids.get(prefix+"Plane", defaults[2])
+        if required is TILTED_CONE_TYPES and prefix == "lower":
+            plane = ids["sectionPlane"]
         expected.update({ids[sketch]: {origin, plane}, ids[cut]: {ids[sketch]}})
         ridge = prefix == "ridge" or (prefix == "section" and record.element == "cone.04")
         sketches[sketch] = (5, 10) if ridge else (4, 8)
