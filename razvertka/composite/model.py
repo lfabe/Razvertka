@@ -40,6 +40,17 @@ class Member:
 
 
 @dataclass(frozen=True)
+class Occurrence:
+    role: str
+    instance: str
+    key: str
+    occurrence: str
+    file: str
+    pose: Pose
+    fixed: bool
+
+
+@dataclass(frozen=True)
 class Joint:
     first: str
     second: str

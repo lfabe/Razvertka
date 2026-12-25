@@ -162,6 +162,9 @@ def _blank(h):
     objects = api.query(top, "IModelContainer").Objects(0)
     for obj in tree._items(objects):
         model = api.query(obj, "IModelObject")
+        if model.ModelObjectType in (7, 8):
+            # v24 also enumerates edges and vertices of the default axes.
+            model = api.query(model.Owner, "IModelObject")
         kind = model.ModelObjectType
         _require(kind in tree.DEFAULTS and model.Reference
                  and api.query(top.DefaultObject(kind), "IModelObject").Reference == model.Reference,

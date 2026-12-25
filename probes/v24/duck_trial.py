@@ -1,4 +1,4 @@
-"""Explicit D01 entry point. Requires permission and an empty KOMPAS v24 session."""
+"""Explicit assembly trials. Require permission and an empty KOMPAS v24 session."""
 import json
 import sys
 from uuid import uuid4
@@ -16,8 +16,11 @@ def write_report(folder, report):
 
 
 def main(argv: list[str]) -> int:
+    if argv == ['D02']:
+        from .duck_d02 import run_d02
+        return run_d02()
     if argv != ['D01']:
-        print("Запуск: python -m probes.v24.duck_trial D01", file=sys.stderr)
+        print("Запуск: python -m probes.v24.duck_trial D01 или D02", file=sys.stderr)
         return 2
     folder = None
     try:

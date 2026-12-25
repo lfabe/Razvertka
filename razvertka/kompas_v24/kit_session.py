@@ -1,9 +1,11 @@
 """Borrow the command STA. Never infer the intended member from the active tab."""
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from razvertka.composite.files import inspect_path, lock
+from razvertka.composite.journal import _stamp
+from razvertka.composite.model import KitError
 from razvertka.composite.records import Child, Root, dump
 from . import update
 from .session import ASSEMBLY, PART, Session, SessionError, _active_frame
@@ -80,6 +82,8 @@ class KitSession:
         self._read = read_envelope
         self._handles = {}
         self._records = {}
+        self._sources = {}
+        self.pending_placement = None
         self._closed_paths = {}
         self._active = _ENTRY
         self._folder = None
@@ -263,6 +267,49 @@ class KitSession:
         _require(doc is not None and doc.Reference != self._request.reference)
         return self._register(role, doc, None, active=True, fresh=True)
 
+    def accept_created(self, h: Handle, path: Path) -> Handle:
+        """Replace a new binding only after its first SaveAs in the locked folder."""
+        self._host_check()
+        _require(self._exclusive and not self._editing and self._request.mode == 'create'
+                 and h is self._active and h is self._handles.get(h.role)
+                 and h.expected_path is None and path.parent == self._folder
+                 and path.suffix.casefold() == ('.a3d' if h.role == 'root' else '.m3d')
+                 and path not in self._closed_paths.values()
+                 and all(x.expected_path != path for x in self._handles.values()))
+        inspect_path(path)
+        saved = replace(h, expected_path=path)
+        self._check_doc(saved, active=True)
+        value = self._membership(saved)
+        _require(not h.document.Changed, 'UNSAVED')
+        self._check_doc(saved, active=True)
+        self._records[h.role] = value
+        self._handles[h.role] = self._active = saved
+        return saved
+
+    def confirm_source(self, h: Handle):
+        """Read the child in its own window. v24 exposes no storage on the occurrence."""
+        h.assert_current()
+        path = h.expected_path
+        _require(h.owner is self and path and path.parent == self._folder and not h.document.Changed)
+        stamp = _stamp(path)
+        child = self._read(h.document)
+        _require(isinstance(child, Child) and child.role == h.role and not h.document.Changed
+                 and _stamp(path) == stamp, 'UNVERIFIED_LINK')
+        h.assert_current()
+        self._sources[h.role] = (path, stamp, child)
+        return child
+
+    def source(self, role, path):
+        saved = self._sources.get(role)
+        if not saved or saved[0] != path or saved[1] != _stamp(path):
+            raise KitError('UNVERIFIED_LINK', 'Не подтверждён файл звена.', role)
+        h = self._handles.get(role)
+        if h is not None:
+            self._check_doc(h, active=h is self._active)
+            _require(h.expected_path == path and not h.document.Changed
+                     and self._read(h.document) == saved[2], 'UNVERIFIED_LINK')
+        return saved[2]
+
     def close(self, handle: Handle) -> None:
         """Retire only the verified clean window. Never close the tab selected by CAD next."""
         self._transition()
@@ -274,6 +321,8 @@ class KitSession:
         _require(handle.document.Close(0))  # kdDoNotSaveChanges
         self._records[handle.role] = record
         self._closed_paths[handle.role] = handle.expected_path
+        if handle.role == 'root':
+            self.pending_placement = None
         del self._handles[handle.role]
         self._active = None
         self._host_check()

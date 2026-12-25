@@ -314,6 +314,19 @@ class BuilderTests(unittest.TestCase):
             build_member(h, member, None)
         self.assertEqual(self.flat.call_count, 2)
 
+    def test_blank_v24_includes_edges_and_vertices_of_the_default_axes(self):
+        m = self.members[0]
+        h = self.handle(m)
+        defaults = {k: NS(ModelObjectType=k, Reference=k) for k in tree.DEFAULTS}
+        h.document.part.DefaultObject.side_effect = defaults.get
+        axes = [NS(ModelObjectType=k, Reference=100+i, Owner=defaults[owner])
+                for i, (k, owner) in enumerate(zip((7,)*3+(8,)*4, (71,72,73,4,71,72,73)))]
+        h.document.part.Objects.return_value = axes + [NS(ModelObjectType=6)]
+        with self.assertRaises(storage.StorageError):
+            build_member(h, m, None)
+        h.document.part.Objects.return_value = axes
+        build_member(h, m, None)
+
     def test_blank_part_accepts_only_the_actual_default_object_of_each_kind(self):
         member = self.members[0]
         h = self.handle(member)
