@@ -16,6 +16,9 @@ def write_report(folder, report):
 
 
 def main(argv: list[str]) -> int:
+    if argv == ['D04']:
+        from .duck_d04 import run_d04
+        return run_d04()
     if argv == ['D03']:
         from .duck_d03 import run_d03
         return run_d03()
@@ -23,7 +26,7 @@ def main(argv: list[str]) -> int:
         from .duck_d02 import run_d02
         return run_d02()
     if argv != ['D01']:
-        print("Запуск: python -m probes.v24.duck_trial D01, D02 или D03", file=sys.stderr)
+        print("Запуск: python -m probes.v24.duck_trial D01, D02, D03 или D04", file=sys.stderr)
         return 2
     folder = None
     try:

@@ -86,6 +86,9 @@ class KitSession:
         self.pending_placement = None
         self._closed_paths = {}
         self._active = _ENTRY
+        self._mutation = None
+        self._passive = ()
+        self._revealed = None
         self._folder = None
         self._exclusive = self._editing = self.recovery_unverified = False
 
@@ -119,7 +122,12 @@ class KitSession:
         if self._active is _ENTRY:
             self.session._check(routing=True)
         elif self._active is None:
-            _require(self._app.ActiveDocument is None)
+            doc = self._app.ActiveDocument
+            if self._revealed is None:
+                _require(doc is None)
+            else:
+                _require(self._exclusive and doc is not None
+                         and self._window_key(doc, active=True) == self._revealed)
         else:
             self._check_doc(self._active, active=True)
 
@@ -317,6 +325,48 @@ class KitSession:
         _require(self._exclusive and handle.role in self._records, "UNVERIFIED_LINK")
         record = self._membership(handle)
         _require(not handle.document.Changed, "UNSAVED")
+        self._close_bound(handle, record)
+
+    def begin_mutation(self, h, expected):
+        """Only one freshly reopened, clean kit document can become discardable."""
+        self.assert_bound(h)
+        _require(self._exclusive and self._request.mode == 'edit' and self._mutation is None
+                 and len(self._handles) == 1 and not h.document.Changed
+                 and self._membership(h) == self._records[h.role] == expected, 'UNVERIFIED_LINK')
+        self._mutation = h
+
+    def _window_key(self, doc, *, active):
+        frame = _active_frame(doc) if active else self._inactive_frame(doc)
+        _require(self._host.owner(frame) == self._request.pid, "WRONG_PROCESS")
+        return (self._host.identity(doc), doc.Reference, doc.DocumentType, _path(doc), frame)
+
+    def check_background(self, files):
+        """CAD may reveal another tab on close. Pin it without adopting or activating it."""
+        self._current()
+        _require(self._exclusive and self._request.mode == 'edit')
+        docs = self._app.Documents
+        others = []
+        if docs.Count != len(files):
+            for i in range(docs.Count):
+                doc = docs.Item(i)
+                if any(self._host.identity(doc) == h.identity for h in self._handles.values()):
+                    continue
+                if doc.DocumentType == ASSEMBLY or _path(doc) in files.values():
+                    raise KitError('BUSY', 'Закройте другие сборки и копии документов комплекта.')
+                others.append(self._window_key(doc, active=False))
+        _require(docs.Count == len(files)+len(others), 'DOCUMENT_CHANGED')
+        self._passive = tuple(others)
+
+    def retire_edit(self, h):
+        self._transition()
+        self.assert_bound(h)
+        _require(self._exclusive and h is self._mutation, 'UNVERIFIED_LINK')
+        # Keep the original, homogeneous revision for opening the remaining originals.
+        # The next revision is adopted together only after all saves have succeeded.
+        self._close_bound(h, self._records[h.role])
+        self._mutation = None
+
+    def _close_bound(self, handle, record):
         self.assert_bound(handle)
         _require(handle.document.Close(0))  # kdDoNotSaveChanges
         self._records[handle.role] = record
@@ -325,11 +375,17 @@ class KitSession:
             self.pending_placement = None
         del self._handles[handle.role]
         self._active = None
+        self._revealed = None
         self._host_check()
         current = self._app.ActiveDocument
         if current is not None:
             identity = self._host.identity(current)
             target = next((h for h in self._handles.values() if h.identity == identity), None)
+            if target is None and self._passive:
+                key = self._window_key(current, active=True)
+                _require(key in self._passive)
+                self._revealed = key
+                return
             if target is None and self._request.mode == 'create' and not self._handles:
                 # Closing the only kit tab can reveal the original, unrelated tab.
                 # Validate its original frame and identity without adopting it.
@@ -379,6 +435,9 @@ class KitSession:
                     yield
                     self._current()
             finally:
+                self._mutation = None
+                self._passive = ()
+                self._revealed = None
                 self._exclusive = False
                 self.session._kit_active = False
             if on_success is not None:

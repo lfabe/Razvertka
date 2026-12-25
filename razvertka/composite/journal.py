@@ -230,7 +230,8 @@ class Journal:
 
     @classmethod
     @_io
-    def begin(cls, files: dict, mode: str, snapshot: dict, *, backup: Path | None = None):
+    def begin(cls, files: dict, mode: str, snapshot: dict, *, backup: Path | None = None,
+              expected_hashes=None):
         _check(mode in ('edit', 'create'), "Неизвестный режим комплекта.")
         folder = check_files(files, creating=mode == 'create')
         _snapshot(snapshot, files)
@@ -246,6 +247,9 @@ class Journal:
             for path in files.values():
                 writable(path)
             original = {r: _stamp(p) for r, p in files.items()}
+            if expected_hashes is not None:
+                _check(expected_hashes == {r: s['sha256'] for r, s in original.items()},
+                       'Файлы изменились перед резервированием.')
             if backup is None:
                 backup = backup_path(folder)
             operation = _reserve(folder, backup, original)
@@ -302,6 +306,14 @@ class Journal:
             if actual != original:
                 changed.append(role)
         return changed
+
+    @_io
+    def verify_edit(self) -> None:
+        """Check every working and backup file before opening any document."""
+        self._current()
+        _check(self.mode == 'edit' and self.phase in ('ready', 'saved', 'restored'),
+               'Нельзя открыть комплект в незавершённой фазе записи.')
+        self._verify(restored=self.phase == 'restored')
 
     @_io
     def intent(self, role: str) -> None:

@@ -7,7 +7,7 @@ from razvertka.catalog import application_catalog
 from razvertka.composite.files import lock
 from razvertka.composite.journal import pending
 from razvertka.composite.inspect import DocumentState
-from razvertka.composite.model import Occurrence
+from razvertka.composite.model import KitError, Occurrence
 from razvertka.composite.records import Link, dump, load
 from razvertka.record import Record
 
@@ -29,6 +29,8 @@ class FakeBackend:
         self.identities = {}
         self.dirty = set()
         self.poses = {}
+        self.rebuilt = []
+        self.external = False
 
     def event(self, label):
         self.calls.append(label)
@@ -93,6 +95,8 @@ class FakeBackend:
 
     def verify_joints(self, layout):
         self.event('joints')
+        if hasattr(self, 'saved'):
+            self.active_role = 'root'
         assert self.active_role == 'root'
         return ('ступенька',)
 
@@ -112,6 +116,8 @@ class FakeBackend:
 
     def confirm(self, role, path):
         self.event('confirm:'+role)
+        if hasattr(self, 'saved'):
+            self.active_role = role
         assert self.active_role == role and self.paths[role] == path
 
     def change(self, role, **updates):
@@ -150,3 +156,46 @@ class FakeBackend:
         state = DocumentState(digest, self.traces.get(role, ()), bool(m and m.unfolded),
                               role in self.dirty, False, (self.identities[role],))
         return m, state, self.foreign.get(role, ())
+
+    def prepare_edit(self, files):
+        if self.external:
+            raise KitError('BUSY', 'Есть внешний владелец')
+        self.saved = (self.measured.copy(), self.poses.copy(), self.foreign.copy())
+        self.active_role = None
+
+    def open_edit(self, role, value):
+        self.event('open:'+role)
+        assert self.records[role] == value
+        self.active_role = role
+
+    def rebuild(self, member, old):
+        self.rebuilt.append(member.role)
+        candidate = self.build(member)
+        return replace(candidate, instance=old.record.instance, features=old.record.features,
+                       revision=old.record.revision+1)
+
+    def reposition(self, layout, files, root):
+        self.event('reposition')
+        self.poses = {m.role: m.pose for m in layout.members}
+        return tuple(replace(l, pose=self.poses[l.role], revision=self.records[l.role].record.revision)
+                     for l in root.links)
+
+    def save_edit(self, role, path, value):
+        self.event('save:'+role)
+        assert self.active_role == role and pending(path.parent).phase == 'saving'
+        path.write_text(dump(value), encoding='utf-8')
+        self.saves.append(role)
+        self.event('written:'+role)
+
+    def retire(self, role, value):
+        self.close(role)
+
+    def discard(self, files):
+        self.event('discard')
+        self.active_role = None
+
+    def resume(self, files, origin, root, children):
+        journal = pending(files['root'].parent)
+        if journal and journal.phase == 'restored':
+            self.measured, self.poses, self.foreign = self.saved
+        self.reopen(files, origin)

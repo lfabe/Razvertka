@@ -72,7 +72,7 @@ class KitBackend:
         """Pin the original window before following any links. Never save or close here."""
         kit = self.session
         kit._current()
-        doc = kit.session.document
+        doc = kit._active.document if isinstance(kit._active, Handle) else kit.session.document
         require(doc is not None and doc.PathName and kit._read is not None,
                 'Не подтверждён исходный документ.', 'UNVERIFIED_LINK')
         path = Path(doc.PathName)
@@ -106,6 +106,8 @@ class KitBackend:
             require(len(found) <= 1, 'Несколько окон с одним путём.', 'UNVERIFIED_LINK')
             if found:
                 kit.bind(role, found[0], path)
+            elif role in kit._closed_paths:
+                kit.reopen(role)
             else:
                 kit.open(role, path)
         h = kit.activate(role)
@@ -190,6 +192,68 @@ class KitBackend:
         require(h.expected_path == path and not h.document.Changed,
                 f'Не подтверждён сохранённый документ {path}.', 'UNVERIFIED_LINK')
         h.assert_current()
+
+    def prepare_edit(self, files):
+        kit = self.session
+        kit._check_windows(kit._folder)
+        require(kit._exclusive and kit._request.mode == 'edit'
+                and {r: h.expected_path for r, h in kit._handles.items()} == files
+                and all(h.document.DocumentFrames.Count == 1 for h in kit._handles.values()),
+                'Проверьте вкладки и закройте дополнительные окна документов комплекта.', 'BUSY')
+        kit.check_background(files)
+        self.discard(files)
+
+    def discard(self, files):
+        kit = self.session
+        require(kit._exclusive and kit._request.mode == 'edit' and
+                {**kit._closed_paths, **{r: h.expected_path for r,h in kit._handles.items()}} == files,
+                'Не подтверждены вкладки комплекта.', 'UNVERIFIED_LINK')
+        if kit._mutation is not None:
+            kit.retire_edit(kit._mutation)
+        for role in sorted(kit._handles, key=lambda r: r != 'root'):
+            self.close(role)
+        require(kit._app.Documents.Count == len(kit._passive) and kit._closed_paths == files,
+                'Остались открытые документы.', 'BUSY')
+
+    def open_edit(self, role, value):
+        kit = self.session
+        require(kit._records[role] == value, 'Изменилась запись звена.', 'UNVERIFIED_LINK')
+        kit.begin_mutation(kit.reopen(role), value)
+
+    def rebuild(self, member, old):
+        h = self.session.activate(member.role)
+        return build_member(h, member, capture_member(h, old))
+
+    def reposition(self, layout, files, root):
+        return assembly.place(self.session.activate('root'), layout, files, root)
+
+    def save_edit(self, role, path, value):
+        kit = self.session
+        h = kit.activate(role)
+        require(h is kit._mutation and h.expected_path == path and read_envelope(h.document) == value,
+                'Не подтверждена запись перед сохранением.', 'UNVERIFIED_LINK')
+        h.assert_current()
+        h.document.Save()
+        h.assert_current()
+        require(not h.document.Changed and read_envelope(h.document) == value,
+                f'Не подтверждено сохранение {path.name}.', 'SAVE_FAILED')
+
+    def retire(self, role, value):
+        kit = self.session
+        h = kit.activate(role)
+        require(not h.document.Changed and (role == 'root' or kit.confirm_source(h) == value),
+                'Запись изменилась перед закрытием.', 'UNVERIFIED_LINK')
+        kit.retire_edit(h)
+
+    def resume(self, files, origin, root, children):
+        kit = self.session
+        match(root, children)
+        require(kit._exclusive and not kit._handles and kit._closed_paths == files
+                and kit._records['root'].instance == root.instance,
+                'Не подтверждены файлы для повторного открытия.', 'UNVERIFIED_LINK')
+        kit._sources.clear()
+        kit._records = dict(children, root=root)
+        kit.reopen(origin)
 
     def reopen(self, files: dict, role: str) -> Root:
         """Reread closed documents through their original bindings. Leave the requested tab active."""

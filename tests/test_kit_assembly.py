@@ -16,6 +16,19 @@ from tests.duck_cases import nominal, records
 
 
 class JointTests(unittest.TestCase):
+    def test_subtractive_faces_are_not_sheet_walls_and_must_clear_both_ends(self):
+        from razvertka.kompas_v24.assembly import _interior_cut
+        api = NS(query=lambda obj, kind: obj)
+        face = Mock(Owner=NS(ModelObjectType=77), IsPlanar=False)
+        face.IsConnectedWith.return_value = False
+        self.assertTrue(_interior_cut(api, face, .5))
+        face.Owner.ModelObjectType = 545
+        self.assertFalse(_interior_cut(api, face, .5))
+        face.Owner.ModelObjectType = 26
+        face.IsPlanar = True
+        self.assertFalse(_interior_cut(api, face, -.94))
+        self.assertTrue(_interior_cut(api, face, 0.))
+
     def test_lip_step(self):
         self.assertEqual(classify(2., False, 0.), 'STEP')
         self.assertEqual(classify(.001, False, -.001), 'OK')

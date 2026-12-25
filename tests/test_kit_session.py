@@ -88,6 +88,65 @@ class KitSessionTests(unittest.TestCase):
         with self.assertRaises(SessionError):
             self.kit.assert_bound(h)
 
+    def test_edit_may_only_discard_its_own_mutation(self):
+        h = self.bind()
+        with self.kit.exclusive(self.folder):
+            self.doc.Changed = True
+            with self.assertRaises(SessionError):
+                self.kit.retire_edit(h)
+            self.doc.Close.assert_not_called()
+            self.doc.Changed = False
+            self.kit.begin_mutation(h, self.doc.record)
+            self.doc.Changed = True
+            self.doc.Close.side_effect = lambda mode: setattr(self.app, 'ActiveDocument', None) or True
+            self.kit.retire_edit(h)
+            self.doc.Close.assert_called_once_with(0)
+            self.doc.Save.assert_not_called()
+
+    def test_external_assembly_prevents_edit_before_closing(self):
+        from razvertka.kompas_v24.kit_backend import KitBackend
+        for r in self.docs:
+            self.bind(r)
+        other = self.make('root', 10, None)
+        other.PathName = str(self.folder/'Другая сборка.a3d')
+        self.app.Documents.Count = 5
+        self.app.Documents.Item.side_effect = [*self.docs.values(), other].__getitem__
+        with self.kit.exclusive(self.folder), self.assertRaises(KitError):
+            KitBackend(self.kit).prepare_edit(self.paths)
+        for doc in (*self.docs.values(), other):
+            doc.Close.assert_not_called()
+
+    def test_unrelated_part_revealed_after_close_never_becomes_an_edit_target(self):
+        from razvertka.kompas_v24.kit_backend import KitBackend
+        for r in self.docs:
+            self.bind(r)
+        other = self.make('left', 10, None)
+        other.PathName = str(self.folder/'Другая деталь.m3d')
+        other.Changed = True
+        self.app.Documents.Count = 5
+        self.app.Documents.Item.side_effect = [*self.docs.values(), other].__getitem__
+
+        def close(mode):
+            self.assertEqual(mode, 0)
+            self.app.Documents.Count -= 1
+            self.app.ActiveDocument = other
+            return True
+
+        for doc in self.docs.values():
+            doc.Close.side_effect = close
+        with self.kit.exclusive(self.folder):
+            KitBackend(self.kit).prepare_edit(self.paths)
+            self.assertEqual(self.app.Documents.Count, 1)
+            self.assertIs(self.app.ActiveDocument, other)
+            original = other.identity
+            other.identity = object()
+            with self.assertRaises(SessionError):
+                self.kit.reopen('root')
+            self.app.Documents.Open.assert_not_called()
+            other.identity = original
+        other.Close.assert_not_called()
+        other.Save.assert_not_called()
+
     def test_switch_between_part_and_assembly_and_back(self):
         h = self.bind()
         other = self.bind('root')

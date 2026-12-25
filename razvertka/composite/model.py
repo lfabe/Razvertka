@@ -1,10 +1,19 @@
 """Value objects in assembly coordinates. No document handles or COM objects."""
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
 
 
 Point = tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class Outcome:
+    code: str
+    revision: int | None
+    warnings: tuple[str, ...]
+    backup: Path | None
 
 
 class KitError(RuntimeError):

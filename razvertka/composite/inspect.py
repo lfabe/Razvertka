@@ -91,9 +91,14 @@ class KitSnapshot:
                     else abs(v-self.root.inputs[k]) > .001)}
 
 
-def _read(backend, element, origin, path):
+def _read(backend, element, origin, path, *, journal=None):
     folder = path.parent
-    require(pending(folder) is None, f'Есть незавершённая операция в {folder}.', 'RECOVERY_REQUIRED')
+    if journal is None:
+        require(pending(folder) is None, f'Есть незавершённая операция в {folder}.', 'RECOVERY_REQUIRED')
+    else:
+        journal._current()
+        require(journal.files.get(origin) == path and journal.mode == 'edit',
+                'Чужой журнал изменения.', 'RECOVERY_REQUIRED')
     first = backend.envelope(origin, path)
     dump(first)
     if origin == 'root':
@@ -104,10 +109,12 @@ def _read(backend, element, origin, path):
         root_path = folder/first.root_file
         inspect_path(root_path)
         root = backend.envelope('root', root_path)
-    require(isinstance(root, Root) and (root.key, root.algorithm) == (element.key, element.algorithm),
+    require(isinstance(root, Root) and (element is None or
+            (root.key, root.algorithm) == (element.key, element.algorithm)),
             'Не подтверждён тип сборки.', 'UNVERIFIED_LINK')
     dump(root)
     files = {'root': root_path, **{l.role: folder/l.file for l in root.links}}
+    require(journal is None or files == journal.files, 'Подмена состава комплекта.', 'UNVERIFIED_LINK')
     check_files(files)
     require(files.get(origin) == path, 'Исходная вкладка не принадлежит комплекту.', 'UNVERIFIED_LINK')
     hashes = {r: _stamp(p)['sha256'] for r, p in files.items()}
@@ -134,7 +141,8 @@ def _read(backend, element, origin, path):
         if r != 'root':
             measurements[r] = replace(m, changes=_freeze(m.changes), errors=_freeze(m.errors))
     try:
-        actual = element.recover(measurements, root.inputs['basis'])
+        # Restoring an original set compares raw measurements including any conflicts.
+        actual = element.recover(measurements, root.inputs['basis']) if element else {}
         conflicts = {}
     except DimensionConflict as exc:
         actual, conflicts = exc.actual, exc.conflicts

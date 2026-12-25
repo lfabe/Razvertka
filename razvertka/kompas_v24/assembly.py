@@ -249,6 +249,14 @@ def _profile(pose, ends, p, walls, caps, role):
     _require(not walls, 'Лишняя стенка.', role)
 
 
+def _interior_cut(api, face, nz):
+    # A sheet hole (77) or cut (78) removes material. Type 26 is also
+    # used by our end trims, so retain their planar faces for _plane.
+    owner = api.query(api.query(face, 'IModelObject').Owner, 'IModelObject')
+    return owner.ModelObjectType in (77, 78) or (
+        owner.ModelObjectType == 26 and (not face.IsPlanar or abs(nz) < 1e-10))
+
+
 def _section(api, part, member, layout, pose):
     role = member.role
     p = application_catalog().get(member.key).prepare(dict(member.inputs)).geometry
@@ -258,10 +266,13 @@ def _section(api, part, member, layout, pose):
     body = api.query(faces[0].Body, 'IBody7')
     _require(body.IsSolid, 'Нет твёрдого тела.', role)
     walls, sides, caps = [], [], {-1: [], 1: []}
+    cuts = []
     for f in faces:
         _require(api.query(f.Body, 'IBody7').Reference == body.Reference, 'Разные тела.', role)
         nz = coords(f.GetNormal(.5, .5))[2]
-        if f.IsCylinder:
+        if _interior_cut(api, f, nz):
+            cuts.append(f)
+        elif f.IsCylinder:
             # Two independent radial normals determine the axis of an analytical cylinder.
             a, b = (coords(f.GetNormal(t, .5)) for t in (.25, 1.25))
             _require(abs(a[2])+abs(b[2]) < 1e-10 and abs(math.sumprod(a, b)) < .999999,
@@ -276,9 +287,9 @@ def _section(api, part, member, layout, pose):
             raise KitError('UNVERIFIED_JOINT', 'Неизвестная поверхность тела.', role)
     _require(len(walls) == 8 and len(sides) == 2 and all(len(v) == 4 for v in caps.values()),
              'Не подтверждены стенки, шов и торцы обечайки.', role)
-    # A closed solid bounded only by axial walls and these two sets of
-    # outward caps has no other axial entry/exit. Thus the cap planes bound
-    # every generator, not only the points sampled for profile validation.
+    _require(not any(f.IsConnectedWith(cap) for f in cuts for group in caps.values() for cap in group),
+             'Сторонний вырез затрагивает кромку торца.', role)
+    # Interior subtractions cannot extend the shell past either cap.
     result = {}
     radius = p.diameter/2+p.thickness
     for side, end in ends.items():

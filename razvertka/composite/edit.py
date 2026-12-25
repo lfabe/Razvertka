@@ -1,0 +1,138 @@
+"""One locked in-place kit change, with readback before either terminal result."""
+from dataclasses import replace
+
+from razvertka.catalog import application_catalog
+from .files import require, writable
+from .inspect import KitSnapshot, assert_fresh, capture, validate_change
+from .journal import Journal, _stamp
+from .model import KitError, Outcome
+from .records import match
+from .recovery import readback, rollback, unresolved
+
+
+def _same(a, b):
+    return a.keys() == b.keys() and all(
+        v == b[k] if isinstance(v, str) else abs(v-b[k]) <= 1e-9 for k, v in a.items())
+
+
+def _affected(before, layout):
+    roles = set()
+    catalog = application_catalog()
+    for m in layout.members:
+        old = before.children[m.role].record
+        actual = before.measurements[m.role]
+        element = catalog.get(m.key)
+        params = element.prepare(dict(m.inputs))
+        if (actual.changes or not _same(old.input, params.input)
+                or not _same(old.seam, params.seam) or old.sheet != params.sheet
+                or not element.matches(actual, params)):
+            roles.add(m.role)
+    return roles
+
+
+def _foreign(before, after):
+    def structure(items):
+        return sorted((kind, name, excluded, parents)
+                      for kind, name, excluded, _, _, parents in items)
+
+    warnings = []
+    for role, operations in after.foreign.items():
+        name = after.files[role].name
+        require(structure(operations) == structure(before.foreign[role]),
+                f'Изменился состав сторонних операций в {name}.', 'FOREIGN_CHANGED')
+        for _, operation, excluded, valid, error, _ in operations:
+            if not excluded and (not valid or error):
+                warnings.append(f'{name} — {operation}, ошибка КОМПАСа {error}.')
+    return tuple(warnings)
+
+
+def _save(backend, journal, role, value):
+    backend.write(role, value)
+    journal.intent(role)
+    backend.save_edit(role, journal.files[role], value)
+    journal.saved(role)
+    backend.retire(role, value)
+
+
+def _apply(backend, before, layout, affected, journal):
+    revision = before.root.revision + 1
+    files = journal.files
+    children = {}
+    for m in layout.members:
+        role = m.role
+        old = before.children[role]
+        journal.verify_edit()
+        backend.open_edit(role, old)
+        record = old.record
+        if role in affected:
+            record = backend.rebuild(m, old)
+            require(record.instance == old.record.instance and record.features == old.record.features
+                    and record.revision == old.record.revision + 1,
+                    f'Изменились идентификаторы или ревизия {role}.', 'UNVERIFIED_MEMBER')
+        children[role] = replace(old, revision=revision, record=record)
+        _save(backend, journal, role, children[role])
+
+    journal.verify_edit()
+    backend.open_edit('root', before.root)
+    links = backend.reposition(layout, files, before.root)
+    root = replace(before.root, revision=revision, inputs=layout.inputs, links=links)
+    match(root, children)
+    require({l.role: l.occurrence for l in links} == {l.role: l.occurrence for l in before.root.links},
+            'Изменились вхождения сборки.', 'UNVERIFIED_LINK')
+    warnings = backend.verify_joints(layout)
+    _save(backend, journal, 'root', root)
+    after = readback(backend, journal, root, children, before._element)
+    require(not after.conflicts and not after.changes and not after.moved(layout)
+            and not _affected(after, layout), 'Не подтверждены размеры или положения.', 'UNVERIFIED_MEMBER')
+    require(backend.verify_joints(layout) == warnings,
+            'Не подтверждены стыки после открытия.', 'UNVERIFIED_JOINT')
+    backend.confirm(before.origin, files[before.origin])
+    return Outcome('UPDATED', revision, warnings + _foreign(before, after), journal.backup)
+
+
+def edit(backend, before: KitSnapshot, inputs: dict) -> Outcome:
+    layout = validate_change(before, inputs)
+    affected = _affected(before, layout)
+    require(before.origin == 'root' or affected <= {before.origin},
+            'Сначала согласуйте соседние звенья в сборке.', 'SYNC_REQUIRED')
+    folder = before.files['root'].parent
+    journal = result = None
+
+    def finish():
+        if journal and result.code in ('UPDATED', 'RECOVERED'):
+            journal.finish()
+
+    try:
+        with backend.exclusive(folder, on_success=finish):
+            assert_fresh(before, capture(backend, before._element))
+            if (not affected and not before.conflicts and not before.changes
+                    and not before.moved(layout) and _same(before.root.inputs, layout.inputs)):
+                return Outcome('UNCHANGED', before.root.revision, (), None)
+            files = dict(before.files)
+            hashes = {r: state.sha256 for r, state in before.states.items()}
+            backend.prepare_edit(files)
+            try:
+                for path in files.values():
+                    writable(path, exclusive=True)
+                journal = Journal.begin(files, 'edit', before.serializable(), backup=before.backup,
+                                        expected_hashes=hashes)
+            except Exception:
+                require(all(_stamp(p)['sha256'] == hashes[r] for r,p in files.items()),
+                        'После закрытия изменились файлы. Проверьте комплект.', 'STALE_SNAPSHOT')
+                backend.resume(files, before.origin, before.root, dict(before.children))
+                raise
+            try:
+                result = _apply(backend, before, layout, affected, journal)
+            except Exception as failure:
+                recovered = rollback(backend, journal)
+                result = replace(recovered, warnings=(str(failure), *recovered.warnings))
+    except Exception as failure:
+        if journal is None:
+            if isinstance(failure, KitError):
+                raise
+            raise KitError(getattr(failure, 'code', 'EDIT_FAILED'),
+                           f'Не удалось подготовить комплект к изменению. {failure}') from failure
+        if result and result.code == 'RECOVERY_REQUIRED':
+            return replace(result, warnings=(*result.warnings, str(failure)))
+        return unresolved(journal, failure)
+    return result
