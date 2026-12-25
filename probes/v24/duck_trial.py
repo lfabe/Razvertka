@@ -1,0 +1,48 @@
+"""Explicit D01 entry point. Requires permission and an empty KOMPAS v24 session."""
+import json
+import sys
+from uuid import uuid4
+
+from razvertka.elements.transition_02.geometry import solve
+from razvertka.kompas_v24.session import connect
+from ruled_lap_v24 import WindowsCom
+from tests.duck_cases import nominal
+from .duck_probe import RUNS, check_session, guard_path, launch, run_d01, verify_d01
+
+
+def write_report(folder, report):
+    with guard_path(folder, folder/'report.json').open('x', encoding='utf-8') as stream:
+        json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
+
+
+def main(argv: list[str]) -> int:
+    if argv != ['D01']:
+        print("Запуск: python -m probes.v24.duck_trial D01", file=sys.stderr)
+        return 2
+    folder = None
+    try:
+        app = WindowsCom().attach()
+        check_session(app)
+        layout = solve(nominal())
+        with connect(launch(app)) as lease:
+            RUNS.mkdir(parents=True, exist_ok=True)
+            candidate = guard_path(RUNS, RUNS/('D222-'+uuid4().hex))
+            candidate.mkdir()
+            folder = candidate
+            print(folder, flush=True)
+            report = run_d01(app, folder, layout)
+            lease.assert_current()
+            check_session(app)
+            verify_d01(report)
+    except Exception as exc:
+        print('FAIL D01', repr(exc), file=sys.stderr)
+        if folder is not None:
+            write_report(folder, {'error': repr(exc)})
+        return 1
+    write_report(folder, report)
+    print('PASS D01', flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
