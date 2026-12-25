@@ -33,11 +33,12 @@ class BuildContext:
     stack: object = None
     created: object = None
     notice: str = ""
+    take_part: object = None
 
     def create_part(self):
         if self.before is not None or self.created is not None or self.stack is None:
             raise UpdateError("INVALID_REQUEST", "Повторное создание детали запрещено.")
-        self.created = self.session.create_part()
+        self.created = self.take_part() if self.take_part is not None else self.session.create_part()
         if self.created is None or self.created is not self.session.document or self.created.PathName:
             raise UpdateError("DOCUMENT_CHANGED", "Не подтверждена новая деталь.")
         self.stack.enter_context(_exclusive(self.session))
@@ -57,6 +58,7 @@ class Snapshot:
     foreign: tuple
     structure: tuple
     notice: str = field(default="", compare=False)
+    envelope: object = field(default=None, compare=False)
 
 
 def capture(session, *, catalog=None) -> Snapshot:
@@ -68,6 +70,14 @@ def capture(session, *, catalog=None) -> Snapshot:
         raise UpdateError("MISSING", "Деталь не содержит записи элемента.")
     element = catalog.get(record.element)
     snapshot = element.inspect_tree(doc, record)
+    result = _measure(session, record, element, snapshot)
+    if storage.read_record(doc, catalog=catalog) != record:
+        raise UpdateError("STALE_SNAPSHOT", "Запись изменилась во время измерения.")
+    return result
+
+
+def _measure(session, record, element, snapshot):
+    doc = session.document
     roles = tuple(sorted((key, obj.Reference) for key, obj in snapshot.roles.items()))
     foreign = tuple(sorted((f.reference, f.kind, f.excluded) for f in snapshot.foreign))
     structure = (dict(snapshot.types), dict(snapshot.parents), dict(snapshot.excluded),
@@ -76,8 +86,6 @@ def capture(session, *, catalog=None) -> Snapshot:
                  tuple(sorted((f.kind, f.excluded, f.valid, f.error) for f in snapshot.sheet_nodes)))
     measurement = element.measure(BuildContext(session, snapshot.unfolded), snapshot, record)
     session.assert_current()
-    if storage.read_record(doc, catalog=catalog) != record:
-        raise UpdateError("STALE_SNAPSHOT", "Запись изменилась во время измерения.")
     return Snapshot(doc, doc.Reference, record, snapshot, measurement, element, roles, foreign, structure)
 
 
@@ -155,9 +163,7 @@ def apply_edit(session, before: Snapshot, request, *, catalog=None) -> Snapshot:
         raise UpdateError("STALE_SNAPSHOT", "Изменилась активная деталь.") from exc
 
 
-def _apply(session, before, request, catalog):
-    if getattr(session, "recovery_unverified", False) is True:
-        raise _unverified(session)
+def _prepare_change(before, request, catalog):
     if not before.measurement.complete:
         raise UpdateError("INCOMPLETE", "Получены не все размеры. Проверьте геометрию элемента.")
     try:
@@ -168,6 +174,32 @@ def _apply(session, before, request, catalog):
         candidate.validate(catalog)
     except (ValueError, TypeError, ArithmeticError) as exc:
         raise UpdateError("INVALID_INPUT", str(exc)) from exc
+    return element, params, candidate
+
+
+def _unchanged(current, candidate, request):
+    return (replace(candidate, revision=current.record.revision) == current.record
+            and not current.measurement.changes and current.measurement.unfolded == request.flat)
+
+
+def _build_change(context, element, params, candidate, *, keep_ids=False):
+    current = context.before
+    roles = element.build(context, params, dict(current.tree.roles))
+    context.session.assert_current()
+    element.verify(context, roles, params)
+    refs = tuple(sorted((key, obj.Reference) for key, obj in roles.items()))
+    if keep_ids:
+        if refs != current.roles or storage.feature_ids(current.document, roles) != candidate.features:
+            raise RuntimeError("Изменились ссылки на операции связанной детали.")
+    elif refs != current.roles:
+        candidate = replace(candidate, features=storage.feature_ids(current.document, roles))
+    return candidate, roles, refs
+
+
+def _apply(session, before, request, catalog):
+    if getattr(session, "recovery_unverified", False) is True:
+        raise _unverified(session)
+    element, params, candidate = _prepare_change(before, request, catalog)
 
     session.assert_current()
     if session.document is not before.document:
@@ -176,17 +208,12 @@ def _apply(session, before, request, catalog):
         current = capture(session, catalog=catalog)
         if not _same(before, current):
             raise UpdateError("STALE_SNAPSHOT", "Деталь изменилась. Повторите чтение размеров.")
-        if (replace(candidate, revision=current.record.revision) == current.record
-                and not current.measurement.changes and current.measurement.unfolded == request.flat):
+        if _unchanged(current, candidate, request):
             return current
         with _undo_group(session, app, native, current.record,
                          lambda: _same(current, capture(session, catalog=catalog)), catalog) as mark:
             context = BuildContext(session, request.flat, current, mark)
-            roles = element.build(context, params, dict(current.tree.roles))
-            element.verify(context, roles, params)
-            refs = tuple(sorted((key, obj.Reference) for key, obj in roles.items()))
-            if refs != current.roles:
-                candidate = replace(candidate, features=storage.feature_ids(current.document, roles))
+            candidate, roles, refs = _build_change(context, element, params, candidate)
             session.assert_current()
             if not native.UndoContainer or app.EnableTaskAccess:
                 raise RuntimeError("Не подтверждена группа изменений.")
@@ -223,7 +250,7 @@ def repair_record(session, old, candidate):
 
 
 @contextmanager
-def _undo_group(session, app, native, old, restored, catalog=None):
+def _undo_group(session, app, native, old, restored, catalog=None, *, read_back=None):
     session.assert_current()
     if native.UndoContainer or not native.EnableUndo or app.EnableTaskAccess:
         raise UpdateError("BUSY", "Не подтверждены условия безопасного изменения.")
@@ -266,7 +293,9 @@ def _undo_group(session, app, native, old, restored, catalog=None):
                 session.assert_current()
                 if not app.IsKompasCommandEnable(UNDO + 1):
                     raise RuntimeError("Не подтверждён переход к повтору.")
-                if storage.read_record(session.document, catalog=catalog) != old:
+                actual = (read_back() if read_back is not None
+                          else storage.read_record(session.document, catalog=catalog))
+                if actual != old:
                     raise RuntimeError("Отмена не восстановила исходную запись.")
             if not restored():
                 raise RuntimeError("После отмены исходная деталь не подтверждена.")

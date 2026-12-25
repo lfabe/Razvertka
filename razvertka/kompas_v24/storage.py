@@ -1,4 +1,4 @@
-"""API7 document storage. Only write_record may create the named storage."""
+"""Shared API7 storage primitives and the standalone part reader/writer."""
 from typing import Dict, Optional
 
 from razvertka.record import Record, decode, encode
@@ -20,20 +20,24 @@ class MissingLink(StorageError):
 
 
 def _context(doc):
-    from ruled_lap_v24 import WindowsCom
-
     if doc.DocumentType != 4:
         raise StorageError("Ожидался документ детали.")
+    return _model_context(doc)
+
+
+def _model_context(doc):
+    from ruled_lap_v24 import WindowsCom
+
     query = WindowsCom().query
     part = query(doc, "IKompasDocument3D").TopPart
     return part, query(doc, "IKompasDocument1")
 
 
-def _read(store, catalog=None):
+def _raw(store):
     comment, raw, index = store.GetObject(KEY)
     if comment != KEY or index < 0:
         raise StorageError("В хранилище отсутствует запись элемента.")
-    return decode(raw, catalog=catalog)
+    return raw
 
 
 def _revision_variable(part):
@@ -42,8 +46,8 @@ def _revision_variable(part):
     return WindowsCom().query(part, "IFeature7").Variable(False, False, REVISION)
 
 
-def _current(part, store, catalog=None):
-    base = _read(store, catalog)
+def _current(part, raw, catalog=None):
+    base = decode(raw, catalog=catalog)
     variable = _revision_variable(part)
     if variable is None:
         return base, None
@@ -61,7 +65,7 @@ def read_record(doc, *, catalog=None) -> Optional[Record]:
     if group is None:
         return None
     store = group.Item(NAME)
-    return None if store is None else _current(part, store, catalog)[0]
+    return None if store is None else _current(part, _raw(store), catalog)[0]
 
 
 def feature_ids(doc, objects):
@@ -85,6 +89,27 @@ def resolve_roles(doc, record: Record, *, catalog=None) -> Dict[str, object]:
     return result
 
 
+def _add_base(manager, group, part, raw):
+    if group is None:
+        group = manager.Add(part)
+        if group is None:
+            raise StorageError("Не удалось создать коллекцию хранилищ документа.")
+    store = group.Add(NAME)
+    if store is None or store.AddObject("", raw, KEY) < 0:
+        raise StorageError("Не удалось записать параметры в документ.")
+
+
+def _advance(part, variable, revision, raw):
+    # Repeated undo/redo of SetObject loses the named storage on v24.
+    # Leave the original record intact. Undo of AddVariable restores it.
+    if variable is None:
+        if not part.IsVariableNameValid(REVISION) or part.AddVariable(REVISION, revision, raw) is None:
+            raise StorageError("Не удалось создать переменную ревизии документа.")
+    else:
+        variable.Note = raw
+        variable.Value = revision
+
+
 def write_record(doc, record: Record, *, catalog=None) -> None:
     if doc.ReadOnly:
         raise StorageError("Деталь открыта только для чтения.")
@@ -97,25 +122,12 @@ def write_record(doc, record: Record, *, catalog=None) -> None:
     if store is None:
         if record.revision != 1:
             raise StorageError("Первичная запись должна иметь ревизию 1.")
-        if group is None:
-            group = manager.Add(part)
-            if group is None:
-                raise StorageError("Не удалось создать коллекцию хранилищ детали.")
-        store = group.Add(NAME)
-        if store is None or store.AddObject("", raw, KEY) < 0:
-            raise StorageError("Не удалось записать параметры в деталь.")
+        _add_base(manager, group, part, raw)
     else:
-        old, variable = _current(part, store, catalog)
+        old, variable = _current(part, _raw(store), catalog)
         if (old.instance != record.instance or old.element != record.element
                 or old.algorithm != record.algorithm or record.revision != old.revision + 1):
             raise StorageError("Изменился экземпляр или ревизия детали.")
-        # Repeated undo/redo of SetObject loses the named storage on v24.
-        # Leave the original record intact. Undo of AddVariable restores it.
-        if variable is None:
-            if not part.IsVariableNameValid(REVISION) or part.AddVariable(REVISION, record.revision, raw) is None:
-                raise StorageError("Не удалось создать переменную ревизии детали.")
-        else:
-            variable.Note = raw
-            variable.Value = record.revision
+        _advance(part, variable, record.revision, raw)
     if read_record(doc, catalog=catalog) != record:
         raise StorageError("Контрольное чтение параметров не совпало с записью.")

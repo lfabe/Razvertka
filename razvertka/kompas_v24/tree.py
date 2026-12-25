@@ -102,8 +102,17 @@ def _role_types(record):
 
 def inspect_tree(doc, record: Record) -> TreeSnapshot:
     """Never infer ownership from names, order, visibility or the active tab."""
+    return _guarded_inspect(doc, record, standalone=True)
+
+
+def inspect_verified(doc, record: Record) -> TreeSnapshot:
+    """For a caller that checks the containing envelope before and after inspection."""
+    return _guarded_inspect(doc, record, standalone=False)
+
+
+def _guarded_inspect(doc, record, *, standalone):
     try:
-        _require(record is not None and storage.read_record(doc) == record,
+        _require(record is not None and (not standalone or storage.read_record(doc) == record),
                  "Запись детали отсутствует или изменилась.")
         return _inspect(doc, storage.resolve_roles(doc, record), record)
     except GuardError:
@@ -288,6 +297,20 @@ def highlight_issues(doc, snapshot):
         manager.Select(issue.obj)
 
 
+@dataclass(frozen=True)
+class MemberRebuild:
+    """Give existing builders a document and an explicit, checked source for its record."""
+    handle: object
+    check_record: object
+
+    @property
+    def document(self):
+        return self.handle.document
+
+    def assert_current(self):
+        self.handle.assert_current()
+
+
 def rebuild_and_inspect(session, record):
     """Recalculate after the caller has applied validated element parameters."""
     session.assert_current()
@@ -295,7 +318,12 @@ def rebuild_and_inspect(session, record):
     native = WindowsCom().query(doc, "IKompasDocument3D")
     rebuilt = native.RebuildDocument()
     session.assert_current()
-    snapshot = inspect_tree(doc, record)
+    if isinstance(session, MemberRebuild):
+        session.check_record(record)
+        snapshot = inspect_verified(doc, record)
+        session.check_record(record)
+    else:
+        snapshot = inspect_tree(doc, record)
     _require(rebuilt or any(x in snapshot.foreign for x in snapshot.issues),
              "КОМПАС не подтвердил перестроение документа.")
     session.assert_current()
