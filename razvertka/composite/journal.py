@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 from uuid import UUID, uuid4
 
 from .files import check_files, component, inspect_path, require, vacant, writable
@@ -357,6 +358,28 @@ class Journal:
                 os.replace(temp, dst)
         self._verify(restored=True)
         self._write(phase='restored')
+
+    @_io
+    def verify_created(self, *, open_root=False) -> None:
+        """Do not open a partial or replaced set, or claim an unexpected file."""
+        self._current()
+        _check(self.mode == 'create' and self.phase == 'saved'
+               and self._state['saved'].keys() == self.files.keys(), "Не все документы сохранены.")
+        self._verify()
+        expected = {*self.files.values(), self.path, self.folder/'.razvertka.lock'}
+        if open_root:
+            # During readback v24 owns a hidden, read-only marker until the tab closes.
+            # For a 7-character stem '~$' replaces the first character,
+            # for 8 or more it replaces two. Short stems keep every character.
+            root = self.files['root']
+            skip = min(2, max(0, len(root.stem)-6))
+            marker = self.folder/('~$'+root.name[skip:-1]+'~')
+            info = inspect_path(marker, missing=True)
+            flags = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_READONLY
+            if info and getattr(info, 'st_file_attributes', 0) & flags == flags:
+                expected.add(marker)
+        _check(all(p in expected for p in self.folder.iterdir()),
+               f"В папке комплекта появился посторонний файл: {self.folder}")
 
     @_io
     def isolate(self) -> None:

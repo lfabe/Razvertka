@@ -398,6 +398,49 @@ class KitSessionTests(unittest.TestCase):
             self.doc.Save.assert_not_called()
             self.assertEqual(self.app.access, [False, True])
 
+    def test_close_created_member_returns_only_to_original_entry(self):
+        self.session.close()
+        doc = self.docs['middle']
+        path = self.paths['middle']
+        with connect(replace(self.request, mode='create'), backend=self.host) as session:
+            kit = KitSession(session, read_envelope=lambda d: d.record)
+
+            def add(*args):
+                doc.PathName = ''
+                self.app.ActiveDocument = doc
+                return doc
+
+            def close(option):
+                self.app.ActiveDocument = self.doc
+                return True
+
+            self.app.Documents.Add.side_effect = add
+            doc.Close.side_effect = close
+            with kit.exclusive(self.folder):
+                h = kit.create('middle')
+                path.write_bytes(b'new')
+                doc.PathName = str(path)
+                kit.close(kit.accept_created(h, path))
+            self.doc.Close.assert_not_called()
+            self.doc.Save.assert_not_called()
+
+    def test_finish_runs_after_restoring_input_while_locked(self):
+        self.bind()
+        done = []
+        def finish():
+            self.assertTrue(self.app.EnableTaskAccess)
+            with self.assertRaises(KitError), lock(self.folder):
+                self.fail()
+            done.append(True)
+
+        with self.kit.exclusive(self.folder, on_success=finish):
+            self.assertFalse(done)
+        self.assertEqual(done, [True])
+        with self.assertRaises(RuntimeError):
+            with self.kit.exclusive(self.folder, on_success=finish):
+                raise RuntimeError('failure')
+        self.assertEqual(done, [True])
+
     def test_original_window_must_be_identified_first(self):
         with self.assertRaises(SessionError):
             self.bind('middle')

@@ -330,6 +330,12 @@ class KitSession:
         if current is not None:
             identity = self._host.identity(current)
             target = next((h for h in self._handles.values() if h.identity == identity), None)
+            if target is None and self._request.mode == 'create' and not self._handles:
+                # Closing the only kit tab can reveal the original, unrelated tab.
+                # Validate its original frame and identity without adopting it.
+                self.session._check(routing=True)
+                self._active = _ENTRY
+                return
             _require(target is not None)
             self._check_doc(target, active=True)
             self._active = target
@@ -358,7 +364,7 @@ class KitSession:
         self._current()
 
     @contextmanager
-    def exclusive(self, folder: Path):
+    def exclusive(self, folder: Path, *, on_success=None):
         self._host_check()
         _require(not self.session._kit_active and not self.recovery_unverified and
                  self._app.EnableTaskAccess, "BUSY")
@@ -375,3 +381,7 @@ class KitSession:
             finally:
                 self._exclusive = False
                 self.session._kit_active = False
+            if on_success is not None:
+                # A failed input restore must leave the journal available to recovery.
+                self._check_windows(folder)
+                on_success()
