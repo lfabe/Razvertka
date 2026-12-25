@@ -1,6 +1,10 @@
-"""Bind a single diagnostic request to its originating KOMPAS v24 window."""
+"""One STA and mutex per command, initially pinned to its originating window."""
 from dataclasses import dataclass, replace
+from threading import get_ident
 from uuid import UUID
+
+PART = 4      # ksDocumentPart
+ASSEMBLY = 5  # ksDocumentAssembly
 
 
 @dataclass(frozen=True)
@@ -73,8 +77,11 @@ def _active_frame(doc):
 class Session:
     """Use only on the STA thread that called connect. Never follow a new active tab."""
 
-    def __init__(self, request, backend):
+    def __init__(self, request, backend, *, interactive=False):
         self.request = request
+        self._interactive = interactive
+        self._thread = get_ident()
+        self._kit_active = False
         self._backend = backend
         self._app = None
         self.document = None
@@ -82,11 +89,19 @@ class Session:
         self._identity = None
         self._closed = False
 
-    def _check(self, *, first=False):
+    def _check_host(self):
+        if self._closed:
+            raise SessionError("SESSION_CLOSED")
+        if self._thread != get_ident():
+            raise SessionError("WRONG_THREAD")
         req = self.request
         if (self._app.MainWindowHandle != req.main_hwnd or
                 self._backend.owner(req.main_hwnd) != req.pid):
             raise SessionError("WRONG_PROCESS")
+
+    def _check(self, *, first=False, routing=False):
+        self._check_host()
+        req = self.request
         doc = self._app.ActiveDocument
         if doc is None:
             if req.frame_hwnd or req.reference or self._identity is not None:
@@ -107,7 +122,8 @@ class Session:
         elif self._identity != identity:
             raise SessionError("DOCUMENT_CHANGED")
         if req.mode == "edit":
-            if doc.DocumentType != 4:  # ksDocumentPart
+            if doc.DocumentType != PART and not (
+                    routing and self._interactive and doc.DocumentType == ASSEMBLY):
                 raise SessionError("NOT_PART")
             if doc.ReadOnly:
                 raise SessionError("READ_ONLY")
@@ -117,7 +133,7 @@ class Session:
         if self.request.mode != "create":
             raise SessionError("INVALID_REQUEST")
         self.assert_current()
-        doc = self._app.Documents.Add(4, True)
+        doc = self._app.Documents.Add(PART, True)
         if doc is None or doc.Reference == self.request.reference:
             raise SessionError("DOCUMENT_CHANGED")
         self.request = replace(self.request, mode="edit", frame_hwnd=_active_frame(doc),
@@ -128,8 +144,10 @@ class Session:
         return doc
 
     def assert_current(self):
-        if self._closed:
-            raise SessionError("SESSION_CLOSED")
+        if self._thread != get_ident():
+            raise SessionError("WRONG_THREAD")
+        if self._kit_active:
+            raise SessionError("BUSY")
         try:
             self._check()
         except Exception:
@@ -137,6 +155,10 @@ class Session:
             raise
 
     def close(self):
+        if self._thread != get_ident():
+            raise SessionError("WRONG_THREAD")
+        if self._kit_active:
+            raise SessionError("BUSY")
         if not self._closed:
             self._closed = True
             self.document = self._identity = self._app = None
@@ -149,18 +171,19 @@ class Session:
         self.close()
 
 
-def connect(request: Launch, *, backend=None) -> Session:
+def connect(request: Launch, *, backend=None, interactive=False) -> Session:
+    """Only an explicit interactive router may inspect an assembly at entry."""
     if request.mode not in ("create", "edit") or request.pid <= 0 or not request.main_hwnd:
         raise SessionError("INVALID_REQUEST")
     host = backend if backend is not None else _Windows()
-    session = Session(request, host)
+    session = Session(request, host, interactive=interactive is True)
     host.acquire(request.pid)
     try:
         session._app = host.attach()
         ok, major, *_ = session._app.GetSystemVersion()
         if not ok or major != 24:
             raise SessionError("WRONG_VERSION")
-        session._check(first=True)
+        session._check(first=True, routing=True)
         return session
     except BaseException:
         session.close()

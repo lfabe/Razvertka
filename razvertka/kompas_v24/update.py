@@ -90,34 +90,51 @@ def _same(a, b):
 
 
 def _unverified(session):
+    from .kit_session import Handle
+    if isinstance(session, Handle):
+        session = session.owner
     session.recovery_unverified = True
     return UpdateError("RECOVERY_UNVERIFIED",
                        "Восстановление не подтверждено. Не сохраняйте деталь. Проверьте модель и запись.")
 
 
 @contextmanager
-def _exclusive(session):
-    doc = session.document
-    app = doc.Application
-    native = WindowsCom().query(doc, "IKompasDocument3D")
-    if not app.EnableTaskAccess or native.UndoContainer or not native.EnableUndo:
-        raise UpdateError("BUSY", "Завершите текущую операцию и включите историю отмены.")
+def exclusive_input(owner, app):
+    """Exactly one input owner; document-local undo is managed separately."""
+    if not app.EnableTaskAccess:
+        raise UpdateError("BUSY", "Ввод в КОМПАСе уже ограничен.")
     try:
         app.EnableTaskAccess = False
         if app.EnableTaskAccess:
             raise UpdateError("BUSY", "Не удалось ограничить ввод на время изменения.")
-        # Save As can keep the window and the COM object while changing the file.
-        expected = getattr(session, "expected_path", None)
-        if expected is not None and Path(doc.PathName).resolve() != expected:
-            raise UpdateError("STALE_SNAPSHOT", "Путь к документу изменился. Повторите проверку.")
-        yield app, native
+        yield
     finally:
         try:
             app.EnableTaskAccess = True
             if not app.EnableTaskAccess:
                 raise RuntimeError("Не восстановлен доступ к приложению.")
         except Exception as exc:
-            raise _unverified(session) from exc
+            raise _unverified(owner) from exc
+
+
+@contextmanager
+def _exclusive(session):
+    from .kit_session import Handle
+    session.assert_current()
+    doc = session.document
+    app = doc.Application
+    native = WindowsCom().query(doc, "IKompasDocument3D")
+    if native.UndoContainer or not native.EnableUndo:
+        raise UpdateError("BUSY", "Завершите текущую операцию и включите историю отмены.")
+    access = (session.borrow_input() if isinstance(session, Handle)
+              else exclusive_input(session, app))
+    with access:
+        session.assert_current()
+        # Save As can keep the window and the COM object while changing the file.
+        expected = getattr(session, "expected_path", None)
+        if expected is not None and Path(doc.PathName).resolve() != expected:
+            raise UpdateError("STALE_SNAPSHOT", "Путь к документу изменился. Повторите проверку.")
+        yield app, native
 
 
 def _check_result(before, result, candidate, request, params, roles):
@@ -244,6 +261,7 @@ def _undo_group(session, app, native, old, restored, catalog=None):
                     raise RuntimeError("КОМПАС отказал в отмене.")
                 # v24 returns False even after a successful synchronous undo.
                 # Never retry it. Verify redo availability and the full snapshot below.
+                session.assert_current()
                 app.ExecuteKompasCommand(UNDO, False)
                 session.assert_current()
                 if not app.IsKompasCommandEnable(UNDO + 1):
