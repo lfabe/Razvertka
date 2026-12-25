@@ -1,6 +1,7 @@
 """ID 222. Available to kit commands only after catalogue acceptance."""
-from razvertka.composite.model import Layout
-from .geometry import solve
+from razvertka.composite.model import KitError, Layout
+from .geometry import _FIELDS, solve
+from .reader import SEAMS, recover, with_shift
 
 
 class Duck:
@@ -14,3 +15,28 @@ class Duck:
 
     def suffixes(self) -> dict[str, str]:
         return {'left': 'левое звено', 'middle': 'среднее звено', 'right': 'правое звено'}
+
+    def recover(self, measured: dict, basis: str) -> dict:
+        return recover(measured, basis)
+
+    def editable_fields(self, role: str) -> tuple[str, ...]:
+        if role == 'root':
+            return ('basis', *_FIELDS)
+        if role not in SEAMS:
+            raise KitError('UNVERIFIED_LINK', 'Неизвестная роль звена.', role)
+        return (SEAMS[role],)
+
+    @staticmethod
+    def requires_sync(origin, measurements):
+        return any(set(m.changes) - ({'B'} if role == origin else set())
+                   for role, m in measurements.items())
+
+    def plan_change(self, inputs, measurements):
+        return with_shift(self.prepare(inputs), measurements['middle'].shift)
+
+    @staticmethod
+    def moved(actual, expected, layout):
+        import math
+        length = layout.inputs['L3']
+        points = ((0., 0., 0.), (length, 0., 0.), (0., length, 0.), (0., 0., length))
+        return any(math.dist(actual.point(p), expected.point(p)) > .001 for p in points)

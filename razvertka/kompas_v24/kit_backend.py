@@ -1,17 +1,149 @@
-"""CAD side of kit creation. Only KitSession owns the input lease and windows."""
+"""CAD side of kit creation and inspection. KitSession owns the input lease and windows."""
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from uuid import uuid4
+from weakref import WeakKeyDictionary
 
+from ruled_lap_v24 import WindowsCom, coords, model_objects
 from razvertka.composite.files import check_files, inspect_path, require
-from razvertka.composite.records import Root, match
-from . import assembly
+from razvertka.composite.inspect import DocumentState
+from razvertka.composite.records import Child, Root, match
+from . import assembly, tree
 from .kit_session import Handle, KitSession
 from .kit_storage import build_member, capture_member, read_envelope, write_envelope
+
+
+def _sketch_trace(api, roles):
+    """Include the entire cut outline, not only the slope used by the reader."""
+    trace = []
+    for role, obj in roles.items():
+        if role != 'profile' and not role.endswith('Sketch'):
+            continue
+        feature = api.query(obj, 'IFeature7')
+        for edge in model_objects(api, feature, 7, 'IEdge'):
+            ends = sorted(coords(edge.GetPoint(side)) for side in (True, False))
+            arc = ()
+            if edge.IsArc:
+                curve = edge.MathCurve
+                arc = (*coords(curve.GetCentre()), curve.Radius, edge.GetLength(1))
+            trace.append((role, tuple(round(v, 7) for v in (*ends[0], *ends[1], *arc))))
+    return tuple(sorted(trace))
+
+
+def _assembly_operations(api, doc, root):
+    """Exclude the default origin and our occurrences. Keep actual constraints."""
+    top = api.query(doc, 'IKompasDocument3D').TopPart
+    ids = api.query(doc, 'IKompasDocument1')
+    origin = api.query(top.DefaultObject(4), 'IModelObject').Reference
+    own = {link.occurrence for link in root.links}
+    feature = api.query(top, 'IFeature7')
+    for obj in tree._items(feature.SubFeatures(0, True, True)):
+        model = api.query(obj, 'IModelObject')
+        if model.Reference == origin:
+            continue
+        if model.ModelObjectType == 143:  # o3d_mateConstraintGroup
+            yield from tree._items(api.query(obj, 'IFeature7').SubFeatures(0, True, True))
+        elif model.ModelObjectType != 104 or ids.GetObjectId(api.query(obj, 'IPart7'), top) not in own:
+            yield obj
+
+
+def _dependencies(api, objects):
+    """Keep volatile COM references out of the persistent tree description."""
+    stable, live = [], []
+    for obj in objects:
+        model = api.query(obj, 'IModelObject')
+        feature = api.query(obj, 'IFeature7')
+        parents = tree._items(api.query(obj, 'IModelObject1').Parents(1))
+        parents = [api.query(p, 'IModelObject') for p in parents]
+        stable.append((model.ModelObjectType, model.Name, feature.Excluded, feature.Valid,
+                       feature.ObjectError, tuple(sorted((p.ModelObjectType, p.Name) for p in parents))))
+        live.append((model.Reference, feature.UpdateStamp, tuple(sorted(p.Reference for p in parents))))
+    return tuple(sorted(stable)), tuple(sorted(live))
 
 
 class KitBackend:
     def __init__(self, session: KitSession):
         self.session = session
         self.warnings = ()
+        self._bindings = WeakKeyDictionary()
+
+    @contextmanager
+    def inspecting(self):
+        """Pin the original window before following any links. Never save or close here."""
+        kit = self.session
+        kit._current()
+        doc = kit.session.document
+        require(doc is not None and doc.PathName and kit._read is not None,
+                'Не подтверждён исходный документ.', 'UNVERIFIED_LINK')
+        path = Path(doc.PathName)
+        inspect_path(path)
+        value = kit._read(doc)
+        require(isinstance(value, (Child, Root)), 'Нет записи комплекта.', 'UNVERIFIED_LINK')
+        origin = value.role if isinstance(value, Child) else 'root'
+        if origin not in kit._handles:
+            kit.bind(origin, doc, path)
+        h = kit._handles[origin]
+        h.assert_current()
+        require(h.document is doc and h.expected_path == path and kit._records[origin] == value,
+                'Исходная вкладка изменилась.', 'STALE_SNAPSHOT')
+        with (nullcontext() if kit._exclusive else kit.exclusive(path.parent)):
+            kit._check_windows(path.parent)
+            try:
+                yield origin, path
+                kit._check_windows(path.parent)
+            finally:
+                kit.return_to(origin)
+
+    def envelope(self, role, path):
+        kit = self.session
+        require(kit._exclusive and path.parent == kit._folder, 'Чужой каталог звена.')
+        inspect_path(path)
+        if role not in kit._handles:
+            # An already open neighbour must pass exactly the same membership guards.
+            docs = kit._app.Documents
+            opened = [docs.Item(i) for i in range(docs.Count)]
+            found = [doc for doc in opened if doc.PathName and Path(doc.PathName) == path]
+            require(len(found) <= 1, 'Несколько окон с одним путём.', 'UNVERIFIED_LINK')
+            if found:
+                kit.bind(role, found[0], path)
+            else:
+                kit.open(role, path)
+        h = kit.activate(role)
+        require(h.expected_path == path and not h.document.Changed,
+                f'Проверьте путь и сохраните {path.name}.', 'STALE_SNAPSHOT')
+        value = kit._membership(h) if role == 'root' else kit.confirm_source(h)
+        require(value == kit._records[role], 'Изменилась запись комплекта.', 'STALE_SNAPSHOT')
+        return value
+
+    def placements(self, root):
+        return assembly.inspect_assembly(self.session.activate('root'), root)
+
+    def read_state(self, role, digest):
+        kit = self.session
+        h = kit.activate(role)
+        doc = h.document
+        api = WindowsCom()
+        if role == 'root':
+            objects = _assembly_operations(api, doc, kit._records[role])
+            foreign, refs = _dependencies(api, objects)
+            measured, fingerprint, unfolded = None, (), False
+        else:
+            snap = capture_member(h, kit.source(role, h.expected_path))
+            t = snap.tree
+            measured, unfolded = snap.measurement, t.unfolded
+            foreign, dependencies = _dependencies(api, [f.obj for f in t.foreign])
+            refs = (snap.roles, dependencies, tuple(sorted(
+                (key, api.query(obj, 'IFeature7').UpdateStamp) for key, obj in t.roles.items())))
+            fingerprint = (_sketch_trace(api, t.roles), tuple(sorted(t.types.items())),
+                           tuple(sorted(t.parents.items())), tuple(sorted(t.excluded.items())),
+                           tuple(sorted(t.node_counts.items())), snap.structure[-1])
+        # Each Handle remains bound to one IUnknown by KitSession.assert_bound.
+        # A reopened window receives a new token even if its HWND was reused.
+        token = self._bindings.setdefault(h, uuid4().hex)
+        h.assert_current()
+        state = DocumentState(digest, fingerprint, unfolded, doc.Changed, doc.ReadOnly,
+                              (token, h.frame_hwnd, h.reference, refs))
+        return measured, state, foreign
 
     def exclusive(self, folder, *, on_success):
         return self.session.exclusive(folder, on_success=on_success)

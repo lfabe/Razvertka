@@ -1,10 +1,13 @@
 """A disposable kit backend with schema-2 files, phase hooks and no COM."""
 from contextlib import contextmanager
+from dataclasses import replace
 from uuid import uuid4
 
 from razvertka.catalog import application_catalog
 from razvertka.composite.files import lock
 from razvertka.composite.journal import pending
+from razvertka.composite.inspect import DocumentState
+from razvertka.composite.model import Occurrence
 from razvertka.composite.records import Link, dump, load
 from razvertka.record import Record
 
@@ -20,6 +23,12 @@ class FakeBackend:
         self.warnings = ()
         self.records = {}
         self.paths = {}
+        self.measured = {}
+        self.traces = {}
+        self.foreign = {}
+        self.identities = {}
+        self.dirty = set()
+        self.poses = {}
 
     def event(self, label):
         self.calls.append(label)
@@ -47,6 +56,11 @@ class FakeBackend:
         assert self.active_role == member.role
         element = application_catalog().get(member.key)
         p = element.prepare(dict(member.inputs))
+        from razvertka.elements.cylinder_02.reader import Measurement as Single
+        from razvertka.elements.cylinder_03.reader import Measurement as Double
+        values = dict(member.inputs, errors={}, changes={}, unfolded=False)
+        self.measured[member.role] = (Double(**values, shift=0.) if 'A1' in values else Single(**values))
+        self.poses[member.role] = member.pose
         return Record(str(uuid4()), p.input, p.seam, p.sheet,
                       {k: str(uuid4()) for k in element.role_types},
                       element=member.key, algorithm=element.algorithm)
@@ -62,6 +76,7 @@ class FakeBackend:
         with path.open('x', encoding='utf-8') as f:
             f.write(dump(self.records[role]))
         self.paths[role] = path
+        self.identities[role] = len(self.identities)+1
         self.saves.append(role)
         self.event('written:'+role)
 
@@ -98,3 +113,40 @@ class FakeBackend:
     def confirm(self, role, path):
         self.event('confirm:'+role)
         assert self.active_role == role and self.paths[role] == path
+
+    def change(self, role, **updates):
+        self.measured[role] = replace(self.measured[role], **updates)
+
+    def extend_left(self, delta):
+        self.change('left', H=self.measured['left'].H+delta)
+
+    def displace(self, role):
+        p = self.poses[role]
+        self.poses[role] = replace(p, origin=p.point((10., 0., 0.)))
+
+    @contextmanager
+    def inspecting(self):
+        origin = self.active_role
+        try:
+            yield origin, self.paths[origin]
+        finally:
+            self.active_role = origin
+
+    def envelope(self, role, path):
+        self.event('envelope:'+role)
+        self.active_role = role
+        return self.source(role, path)
+
+    def placements(self, root):
+        self.event('placements')
+        return {l.role: Occurrence(l.role, l.instance, l.key, l.occurrence,
+                                   str(self.paths[l.role]), self.poses[l.role], True)
+                for l in root.links}
+
+    def read_state(self, role, digest):
+        self.event('measure:'+role)
+        self.active_role = role
+        m = self.measured.get(role)
+        state = DocumentState(digest, self.traces.get(role, ()), bool(m and m.unfolded),
+                              role in self.dirty, False, (self.identities[role],))
+        return m, state, self.foreign.get(role, ())

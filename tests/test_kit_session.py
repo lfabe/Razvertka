@@ -553,3 +553,38 @@ class KitSessionTests(unittest.TestCase):
         self.assertFalse(self.session._kit_active)
         with lock(self.folder):
             self.assertTrue(self.host.busy)
+
+
+    def test_inspection_from_part_reuses_open_windows_and_returns_to_origin(self):
+        from razvertka.kompas_v24.kit_backend import KitBackend
+        for path in self.paths.values():
+            path.write_bytes(b'verified')
+        opened = [self.doc, self.docs['right']]
+        self.app.Documents.Item.side_effect = opened.__getitem__
+        self.app.Documents.Count = len(opened)
+
+        def open_known(path, visible, readonly):
+            role = next(r for r, p in self.paths.items() if str(p) == path)
+            self.assertIn(role, ('root', 'middle'))
+            doc = self.docs[role]
+            opened.append(doc)
+            self.app.Documents.Count = len(opened)
+            self.app.ActiveDocument = doc
+            return doc
+
+        self.app.Documents.Open.side_effect = open_known
+        backend = KitBackend(self.kit)
+        for i in range(2):
+            with backend.inspecting() as (origin, path):
+                self.assertEqual((origin, path), ('left', self.path))
+                for role in ('left', 'root', 'right', 'middle'):
+                    self.assertEqual(backend.envelope(role, self.paths[role]), self.docs[role].record)
+            self.assertIs(self.app.ActiveDocument, self.doc)
+        self.assertEqual(self.app.Documents.Open.call_count, 2)
+        self.assertEqual(self.app.access, [False, True, False, True])
+        for doc in self.docs.values():
+            doc.Close.assert_not_called()
+            doc.Save.assert_not_called()
+        self.docs['right'].PathName = str(self.folder/'moved.m3d')
+        with self.assertRaises(SessionError), backend.inspecting():
+            self.fail()
