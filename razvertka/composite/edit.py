@@ -30,15 +30,15 @@ def _affected(before, layout):
     return roles
 
 
-def _foreign(before, after):
+def _foreign(original, after):
     def structure(items):
-        return sorted((kind, name, excluded, parents)
+        return sorted((kind, name, excluded, tuple(map(tuple, parents)))
                       for kind, name, excluded, _, _, parents in items)
 
     warnings = []
     for role, operations in after.foreign.items():
         name = after.files[role].name
-        require(structure(operations) == structure(before.foreign[role]),
+        require(structure(operations) == structure(original[role]),
                 f'Изменился состав сторонних операций в {name}.', 'FOREIGN_CHANGED')
         for _, operation, excluded, valid, error, _ in operations:
             if not excluded and (not valid or error):
@@ -87,7 +87,7 @@ def _apply(backend, before, layout, affected, journal):
     require(backend.verify_joints(layout) == warnings,
             'Не подтверждены стыки после открытия.', 'UNVERIFIED_JOINT')
     backend.confirm(before.origin, files[before.origin])
-    return Outcome('UPDATED', revision, warnings + _foreign(before, after), journal.backup)
+    return Outcome('UPDATED', revision, warnings + _foreign(before.foreign, after), journal.backup)
 
 
 def edit(backend, before: KitSnapshot, inputs: dict) -> Outcome:
@@ -114,7 +114,9 @@ def edit(backend, before: KitSnapshot, inputs: dict) -> Outcome:
             try:
                 for path in files.values():
                     writable(path, exclusive=True)
-                journal = Journal.begin(files, 'edit', before.serializable(), backup=before.backup,
+                snapshot = before.serializable()
+                snapshot['proposal'] = dict(inputs=dict(layout.inputs), rebuilt=sorted(affected))
+                journal = Journal.begin(files, 'edit', snapshot, backup=before.backup,
                                         expected_hashes=hashes)
             except Exception:
                 require(all(_stamp(p)['sha256'] == hashes[r] for r,p in files.items()),

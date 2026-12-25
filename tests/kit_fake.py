@@ -12,6 +12,10 @@ from razvertka.composite.records import Link, dump, load
 from razvertka.record import Record
 
 
+class PowerLoss(BaseException):
+    """Skip normal exception handling, like a terminated helper."""
+
+
 class FakeBackend:
     def __init__(self, fail=None):
         self.fail = fail
@@ -31,9 +35,12 @@ class FakeBackend:
         self.poses = {}
         self.rebuilt = []
         self.external = False
+        self.crash = None
 
     def event(self, label):
         self.calls.append(label)
+        if self.crash == label:
+            raise PowerLoss()
         if label in self.hooks:
             self.hooks[label]()
         if self.fail in (label, f'{label}#{self.calls.count(label)}'):
@@ -95,7 +102,7 @@ class FakeBackend:
 
     def verify_joints(self, layout):
         self.event('joints')
-        if hasattr(self, 'saved'):
+        if hasattr(self, 'saved') or hasattr(self, 'entry'):
             self.active_role = 'root'
         assert self.active_role == 'root'
         return ('ступенька',)
@@ -116,7 +123,7 @@ class FakeBackend:
 
     def confirm(self, role, path):
         self.event('confirm:'+role)
-        if hasattr(self, 'saved'):
+        if hasattr(self, 'saved') or hasattr(self, 'entry'):
             self.active_role = role
         assert self.active_role == role and self.paths[role] == path
 
@@ -196,6 +203,42 @@ class FakeBackend:
 
     def resume(self, files, origin, root, children):
         journal = pending(files['root'].parent)
-        if journal and journal.phase == 'restored':
+        if journal and journal.phase == 'restored' and hasattr(self, 'saved'):
             self.measured, self.poses, self.foreign = self.saved
         self.reopen(files, origin)
+        if hasattr(self, 'entry'):
+            self._measure_files()
+
+    @classmethod
+    def restart(cls, path):
+        backend = cls()
+        backend.entry = path
+        return backend
+
+    def _measure_files(self):
+        from razvertka.elements.cylinder_02.reader import Measurement as Single
+        from razvertka.elements.cylinder_03.reader import Measurement as Double
+        for link in self.records['root'].links:
+            r = link.role
+            record = self.records[r].record
+            values = dict(record.input, L=record.seam['width'], unfolded=False, changes={}, errors={})
+            self.measured[r] = (Double(**values, shift=0.) if 'A1' in values else Single(**values))
+            self.poses[r] = link.pose
+        self.identities = {k: str(uuid4()) for k in self.paths}
+
+    def recovery_entry(self, files):
+        if self.entry not in files.values() or self.dirty or self.external:
+            raise KitError('BUSY', 'Не подтверждено окно')
+        return next(r for r,p in files.items() if p == self.entry)
+
+    @contextmanager
+    def recovering(self, journal, check):
+        role = self.recovery_entry(journal.files)
+        check(role, load(self.entry.read_text('utf-8')))
+        self.paths = journal.files
+        yield
+        self.event('release')
+
+    def open_result(self, files, origin):
+        self.reopen(files, origin)
+        self._measure_files()

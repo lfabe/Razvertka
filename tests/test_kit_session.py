@@ -88,6 +88,67 @@ class KitSessionTests(unittest.TestCase):
         with self.assertRaises(SessionError):
             self.kit.assert_bound(h)
 
+    def test_recovery_checks_paths_and_dirty_neighbour_before_reading_records(self):
+        from razvertka.kompas_v24.kit_backend import KitBackend
+        backend = KitBackend(self.kit)
+        self.app.Documents.Count = 4
+        self.app.Documents.Item.side_effect = list(self.docs.values()).__getitem__
+        self.kit._read = Mock(side_effect=AssertionError('ordinary routing'))
+        self.assertEqual(backend.recovery_entry(self.paths), 'left')
+        self.docs['middle'].Changed = True
+        with self.assertRaises(KitError):
+            backend.recovery_entry(self.paths)
+        self.kit._read.assert_not_called()
+        for doc in self.docs.values():
+            doc.Close.assert_not_called()
+            doc.Save.assert_not_called()
+
+    def test_pending_marker_precedes_normal_part_record_parsing(self):
+        from razvertka.kompas_v24.kit_backend import KitBackend
+        self.path.write_bytes(b'part')
+        (self.folder/'.razvertka-pending.json').write_bytes(b'broken')
+        self.kit._read = Mock(side_effect=AssertionError('record read too early'))
+        with self.assertRaises(KitError) as caught, KitBackend(self.kit).inspecting():
+            self.fail()
+        self.assertEqual(caught.exception.code, 'RECOVERY_REQUIRED')
+        self.kit._read.assert_not_called()
+
+    def test_recovery_validates_all_open_roles_before_closing_any(self):
+        from razvertka.kompas_v24.kit_backend import KitBackend
+        backend = KitBackend(self.kit)
+        self.app.Documents.Count = 4
+        self.app.Documents.Item.side_effect = list(self.docs.values()).__getitem__
+        journal = NS(folder=self.folder, files=self.paths, check_restart=Mock(), complete=True)
+        def reject(role, value):
+            if role == 'right':
+                raise KitError('MISMATCH', 'wrong member')
+        with self.assertRaisesRegex(KitError, 'wrong member'), backend.recovering(journal, reject):
+            self.fail()
+        for doc in self.docs.values():
+            doc.Close.assert_not_called()
+        self.assertTrue(self.app.EnableTaskAccess)
+
+    def test_mixed_clean_windows_checked_individually_during_recovery(self):
+        from razvertka.kompas_v24.kit_backend import KitBackend
+        backend = KitBackend(self.kit)
+        self.app.Documents.Count = 4
+        self.app.Documents.Item.side_effect = list(self.docs.values()).__getitem__
+        self.doc.record = replace(self.doc.record, revision=2)
+        journal = NS(folder=self.folder, files=self.paths, check_restart=Mock(), complete=True)
+        order = ['right', 'middle', 'right', None]
+        def close(mode):
+            self.assertEqual(mode, 0)
+            self.app.Documents.Count -= 1
+            self.app.ActiveDocument = self.docs.get(order.pop(0))
+            return True
+        for doc in self.docs.values():
+            doc.Close.side_effect = close
+        def check(role, record):
+            self.assertEqual(record, self.docs[role].record)
+        with backend.recovering(journal, check):
+            self.assertEqual(self.app.Documents.Count, 0)
+        self.assertEqual(self.app.access, [False, True])
+
     def test_edit_may_only_discard_its_own_mutation(self):
         h = self.bind()
         with self.kit.exclusive(self.folder):

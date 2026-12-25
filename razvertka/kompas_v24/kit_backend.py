@@ -7,7 +7,8 @@ from weakref import WeakKeyDictionary
 from ruled_lap_v24 import WindowsCom, coords, model_objects
 from razvertka.composite.files import check_files, inspect_path, require
 from razvertka.composite.inspect import DocumentState
-from razvertka.composite.records import Child, Root, match
+from razvertka.composite.journal import journal_path
+from razvertka.composite.records import Child, Root, load, match
 from . import assembly, tree
 from .kit_session import Handle, KitSession
 from .kit_storage import build_member, capture_member, read_envelope, write_envelope
@@ -77,6 +78,9 @@ class KitBackend:
                 'Не подтверждён исходный документ.', 'UNVERIFIED_LINK')
         path = Path(doc.PathName)
         inspect_path(path)
+        marker = journal_path(path.parent)
+        require(inspect_path(marker, missing=True) is None,
+                f'Сначала проверьте незавершённую операцию. Журнал {marker}', 'RECOVERY_REQUIRED')
         value = kit._read(doc)
         require(isinstance(value, (Child, Root)), 'Нет записи комплекта.', 'UNVERIFIED_LINK')
         origin = value.role if isinstance(value, Child) else 'root'
@@ -202,6 +206,71 @@ class KitBackend:
                 'Проверьте вкладки и закройте дополнительные окна документов комплекта.', 'BUSY')
         kit.check_background(files)
         self.discard(files)
+
+    def recovery_entry(self, files):
+        """Identify the launch tab by path and COM binding, before parsing any records."""
+        kit = self.session
+        kit._current()
+        require(kit._request.mode == 'edit' and not kit._handles and not kit._closed_paths,
+                'Требуется новый сеанс восстановления.', 'BUSY')
+        path = Path(kit.session.document.PathName)
+        roles = {p: r for r, p in files.items()}
+        require(path in roles, f'Документ {path} не входит в журнал.', 'UNVERIFIED_LINK')
+        docs = kit._app.Documents
+        for i in range(docs.Count):
+            doc = docs.Item(i)
+            if doc.PathName and Path(doc.PathName) in roles:
+                require(not doc.Changed and not doc.ReadOnly and doc.DocumentFrames.Count == 1,
+                        f'Проверьте правки, окно и доступ к {doc.PathName}.', 'BUSY')
+        return roles[path]
+
+    @contextmanager
+    def recovering(self, journal, check):
+        """A mixed revision can only be retired, never used in a normal edit."""
+        kit = self.session
+        files = journal.files
+        entry = self.recovery_entry(files)
+        first = kit.bind(entry, kit.session.document, files[entry])
+        with kit.locked_input(journal.folder):
+            roles = {p: r for r, p in files.items()}
+            docs = kit._app.Documents
+            for i in range(docs.Count):
+                doc = docs.Item(i)
+                role = roles.get(Path(doc.PathName)) if doc.PathName else None
+                if role and kit._host.identity(doc) != first.identity:
+                    # Ordinary registration would reject the expected mixed revisions.
+                    # Pin the window, then check against the journal before any Close.
+                    kit._register(role, doc, files[role], active=False, fresh=True)
+            kit.check_background({r: files[r] for r in kit._handles})
+            for role, h in kit._handles.items():
+                require(not h.document.Changed and h.document.DocumentFrames.Count == 1,
+                        f'Нельзя закрыть {files[role]}.', 'BUSY')
+                check(role, kit._read(h.document))
+            journal.check_restart()
+            for role in sorted(kit._handles, key=lambda r: r != 'root'):
+                h = kit.activate(role)
+                record = kit._read(h.document)
+                check(role, record)
+                require(not h.document.Changed, f'Есть изменения в {files[role]}.', 'UNSAVED')
+                kit._close_bound(h, record)
+                # A retired revision must not participate in activation checks on
+                # the remaining tabs, each of which has its own journal entry.
+                del kit._records[role]
+            require(docs.Count == len(kit._passive), 'Вкладки не закрыты.', 'BUSY')
+            # Only declared, hash-verified paths may be opened by this new session.
+            kit._closed_paths = files.copy()
+            kit._records.clear()
+            if not journal.complete:
+                kit._records['root'] = load(journal.snapshot['root'])
+            yield
+        if kit._handles:
+            kit._check_windows(journal.folder)
+
+    def open_result(self, files, origin):
+        kit = self.session
+        require(kit._exclusive and files == kit._closed_paths and not kit._records,
+                'Не подтверждён список файлов для проверки.', 'UNVERIFIED_LINK')
+        kit.reopen(origin)
 
     def discard(self, files):
         kit = self.session

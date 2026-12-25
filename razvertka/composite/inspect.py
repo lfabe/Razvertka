@@ -97,7 +97,7 @@ def _read(backend, element, origin, path, *, journal=None):
         require(pending(folder) is None, f'Есть незавершённая операция в {folder}.', 'RECOVERY_REQUIRED')
     else:
         journal._current()
-        require(journal.files.get(origin) == path and journal.mode == 'edit',
+        require(journal.files.get(origin) == path and (journal.mode == 'edit' or journal.complete),
                 'Чужой журнал изменения.', 'RECOVERY_REQUIRED')
     first = backend.envelope(origin, path)
     dump(first)
@@ -107,6 +107,8 @@ def _read(backend, element, origin, path, *, journal=None):
         require(isinstance(first, Child) and first.role == origin,
                 'Не подтверждена исходная роль.', 'UNVERIFIED_LINK')
         root_path = folder/first.root_file
+        require(journal is None or journal.files['root'] == root_path,
+                'Подмена пути сборки.', 'UNVERIFIED_LINK')
         inspect_path(root_path)
         root = backend.envelope('root', root_path)
     require(isinstance(root, Root) and (element is None or

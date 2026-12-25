@@ -197,7 +197,7 @@ class Journal:
 
     @property
     def path(self):
-        return self.folder/_ACTIVE
+        return journal_path(self.folder)
 
     @property
     def phase(self):
@@ -288,7 +288,7 @@ class Journal:
         _publish(self.path, raw, self._raw)
         self._state, self._raw = state, raw
 
-    def _verify(self, *, recovery=False, restored=False):
+    def _verify(self, *, recovery=False, restored=False, partial_restore=False):
         """Check the entire set before replacing even the first destination."""
         changed = []
         for role, path in self.files.items():
@@ -300,12 +300,32 @@ class Journal:
                 _check(_stamp(copy) == original, f"Изменён резерв {copy}")
             actual = _stamp(path, missing=self.mode == 'create')
             expected = self._state['saved'].get(role, original)
-            if actual == original and (recovery or restored):
+            if actual == original and (recovery or restored or partial_restore):
                 continue
             _check(not restored and actual == expected, f"Неподтверждённое содержимое {path}")
             if actual != original:
                 changed.append(role)
         return changed
+
+    @property
+    def complete(self):
+        return self.phase == 'saved' and self.saved_hashes.keys() == self.files.keys()
+
+    @property
+    def original_hashes(self):
+        return {r: item['sha256'] for r, item in self._state['original'].items()}
+
+    @property
+    def location(self):
+        role = self._state['intent']
+        return f'{self.phase} ({self.files[role]})' if role else self.phase
+
+    @_io
+    def check_restart(self):
+        """No writes or exclusive probes while the initiating document is open."""
+        self._current()
+        if self.mode == 'edit' or self.complete:
+            self._verify(restored=self.phase == 'restored', partial_restore=self.phase == 'restoring')
 
     @_io
     def verify_edit(self) -> None:
@@ -351,7 +371,9 @@ class Journal:
             staged = {}
             for role in sorted(changed, key=lambda r: r == 'root'):
                 src = self.backup/self.files[role].name
-                temp, stream = stack.enter_context(_temporary(self.folder))
+                # The verified sibling is on the same volume. If the process exits
+                # between replacements, unused copies stay out of the working kit.
+                temp, stream = stack.enter_context(_temporary(self.backup))
                 with src.open('rb') as source:
                     shutil.copyfileobj(source, stream)
                 _flush(stream)
@@ -419,14 +441,21 @@ class Journal:
         self.path.unlink()
 
 
+def journal_path(folder: Path) -> Path:
+    return folder/_ACTIVE
+
+
 @_io
 def pending(folder: Path) -> Journal | None:
     inspect_path(folder, directory=True)
-    path = folder/_ACTIVE
+    path = journal_path(folder)
     if inspect_path(path, missing=True) is None:
         return None
     raw = path.read_bytes()
-    state = json.loads(raw)
+    try:
+        state = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise KitError('RECOVERY_REQUIRED', f'Повреждён журнал {path}') from exc
     _check(type(state) is dict and 'checksum' in state, f"Повреждён журнал {path}")
     del state['checksum']
     _check(_pack(state) == raw, f"Не совпадает контрольная сумма журнала {path}")

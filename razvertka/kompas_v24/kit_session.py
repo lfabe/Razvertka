@@ -421,26 +421,32 @@ class KitSession:
 
     @contextmanager
     def exclusive(self, folder: Path, *, on_success=None):
-        self._host_check()
-        _require(not self.session._kit_active and not self.recovery_unverified and
-                 self._app.EnableTaskAccess, "BUSY")
         with lock(folder):
-            self._check_windows(folder)
-            self._folder = folder
-            self.session._kit_active = True
-            try:
-                with update.exclusive_input(self, self._app):
-                    self._exclusive = True
-                    self._check_windows(folder)
-                    yield
-                    self._current()
-            finally:
-                self._mutation = None
-                self._passive = ()
-                self._revealed = None
-                self._exclusive = False
-                self.session._kit_active = False
+            with self.locked_input(folder):
+                yield
             if on_success is not None:
                 # A failed input restore must leave the journal available to recovery.
                 self._check_windows(folder)
                 on_success()
+
+    @contextmanager
+    def locked_input(self, folder: Path):
+        """The caller holds files.lock, including during recovery before normal routing."""
+        self._host_check()
+        _require(not self.session._kit_active and not self.recovery_unverified and
+                 self._app.EnableTaskAccess, "BUSY")
+        self._check_windows(folder)
+        self._folder = folder
+        self.session._kit_active = True
+        try:
+            with update.exclusive_input(self, self._app):
+                self._exclusive = True
+                self._check_windows(folder)
+                yield
+                self._current()
+        finally:
+            self._mutation = None
+            self._passive = ()
+            self._revealed = None
+            self._exclusive = False
+            self.session._kit_active = False
