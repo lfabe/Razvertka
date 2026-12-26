@@ -7,6 +7,23 @@ from tests import duck_cases, elbow_cases, section_elbow_cases
 
 
 class PeriodicCadChecks(TestCase):
+    def test_partial_report_never_becomes_a_finished_row(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from probes.v24.catalog_regression import write_report
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp).resolve()
+            path = folder/'report.json'
+            with self.assertRaises(ValueError):
+                write_report(folder,dict(first=True,invalid=float('nan')))
+            self.assertFalse(path.exists())
+            write_report(folder,dict(done=1))
+            saved = path.read_bytes()
+            with self.assertRaises(FileExistsError):
+                write_report(folder,dict(done=2))
+            self.assertEqual(path.read_bytes(),saved)
+            self.assertEqual(list(folder.iterdir()),[path])
+
     def test_missing_sample_or_damaged_copy_is_not_a_pass(self):
         state = dict(documents=0,input=True,libraries='b'*64)
         parts = {key:dict(key=key,old_key=key,solid=True,flat=key!='cone.01',

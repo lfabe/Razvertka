@@ -71,5 +71,22 @@ class TeeJoints(TestCase):
         arc = dict(start_deg=20.,sweep_deg=330.,center=(.75,1.))
         points = list(_split_arc(arc,1.,(1.,0.)))
         self.assertEqual(len(points),9)
-        self.assertEqual([x>0 for x,_ in points[::3]],[True,False,True])
-        self.assertEqual(sum(abs(x)<1e-9 for x,_ in points),4)
+        self.assertEqual([x>0 for x,_,_ in points[::3]],[True,False,True])
+        self.assertEqual(sum(abs(x)<1e-9 for x,_,_ in points),4)
+        self.assertEqual([k for x,y,k in points],[1]*3+[-1]*3+[1]*3)
+
+    def test_only_one_cut_borders_a_free_edge_on_the_crest(self):
+        from math import degrees
+        from razvertka.kompas_v24.assembly import _split_arc
+        from razvertka.elements.tee_02.geometry import Corner
+        for peak,side in ((135.,-1),(315.,1)):
+            p = Corner(200.,230.,2.,6.,peak)
+            main = list(_split_arc(p.profile()[0],98.,(1.,1.)))
+            x,y,k = main[1]
+            self.assertAlmostEqual(x+y,0.)
+            self.assertEqual(k,side)
+            p = replace(p,seam_angle=peak-degrees(.06))
+            lip = list(_split_arc(p.profile()[-1],102.,(1.,1.)))
+            x,y,k = lip[-1]
+            self.assertAlmostEqual(x+y,0.)
+            self.assertEqual(k,-side)

@@ -253,8 +253,12 @@ def _split_arc(arc,radius,split):
                 bounds.add(t)
     cuts = sorted(bounds)
     for lo,hi in zip(cuts,cuts[1:]):
-        for t in ((lo+hi)/2,lo,hi):
-            yield cx+radius*math.cos(start+t),cy+radius*math.sin(start+t)
+        # At a free edge on the crest only the adjacent facet exists.
+        # An interior crest is visited from both neighbouring intervals.
+        mid = (lo+hi)/2
+        side = 1 if a*(cx+radius*math.cos(start+mid))+b*(cy+radius*math.sin(start+mid))>0 else -1
+        for t in (mid,lo,hi):
+            yield cx+radius*math.cos(start+t),cy+radius*math.sin(start+t),side
 
 
 def _branch_profile(pose,ends,p,walls,caps,role):
@@ -267,13 +271,12 @@ def _branch_profile(pose,ends,p,walls,caps,role):
         for depth in (0.,p.thickness):
             radius = arc['radius']-depth
             matches = [f for f in walls if abs(f.Radius-radius)<=TOL]
-            for x,y in _split_arc(arc,radius,split):
+            for x,y,facet in _split_arc(arc,radius,split):
                 levels = {k:_local_z(pose,end,x,y) for k,end in ends.items()}
                 low = max(levels[-1],levels[1])
                 _require(low<levels[0],'Срез дошёл до свободного торца.',role)
-                for side,z in levels.items():
-                    if side and z<low-1e-8:
-                        continue
+                _require(low-levels[facet]<=1e-8,'Сместилась линия пересечения срезов.',role)
+                for side,z in ((0,levels[0]),(facet,levels[facet])):
                     matches = [f for f in matches if 0<=f.GetDistanceToPoint(x,y,z)<=TOL]
                     _require(matches,'Не подтверждены стенки или толщина тройника.',role)
                     rim = [f.Reference for f in caps[side] if 0<=f.GetDistanceToPoint(x,y,z)<=TOL]

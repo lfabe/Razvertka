@@ -31,5 +31,21 @@ def run(driver=None):
     return run_release(VERSION,'I252',sample,verify_delivery,driver)
 
 
+def crest():
+    return dict(tee2(),B1=135.,B2=315.,B3=131.562253229)
+
+
+def verify_crest(report):
+    verify_tee(report,VERSION,Tee2(),crest,STEPS[:1])
+
+
+def run_crest(driver=None):
+    sample = partial(trial,element=Tee2(),initial=crest,steps=STEPS[:1])
+    return run_release(VERSION,'I252C',sample,verify_crest,driver)
+
+
 if __name__=='__main__':
-    raise SystemExit(run())
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--crest',action='store_true')
+    raise SystemExit(run_crest() if parser.parse_args().crest else run())

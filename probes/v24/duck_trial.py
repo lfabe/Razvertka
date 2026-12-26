@@ -1,5 +1,6 @@
 """Explicit assembly trials. Require permission and an empty KOMPAS v24 session."""
 import json
+import os
 import sys
 from uuid import uuid4
 
@@ -11,8 +12,21 @@ from .duck_probe import RUNS, check_session, guard_path, launch, run_d01, verify
 
 
 def write_report(folder, report):
-    with guard_path(folder, folder/'report.json').open('x', encoding='utf-8') as stream:
-        json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
+    """A resume marker may only refer to a complete report. Never overwrite one."""
+    final = guard_path(folder, folder/'report.json')
+    temp = guard_path(folder, folder/(uuid4().hex+'.tmp'))
+    stream = temp.open('x', encoding='utf-8')
+    try:
+        with stream:
+            json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if os.name == 'nt':
+            temp.rename(final)
+        else:
+            os.link(temp, final)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def main(argv: list[str]) -> int:

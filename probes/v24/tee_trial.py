@@ -106,8 +106,11 @@ def verify_row(row,element,expected,revision,active,local,first):
         require(math.dist(row['ends'][role],tuple(t*length for t in axis))<=.001,'Положение торца')
         if role in row['flat']:
             thickness,blank,height = row['flat'][role]
-            # All spatial test samples keep the 315° peak off the seam.
-            high = length+d/(2*math.sqrt(2)) if spatial else length
+            # If the raised lip lies on 315°, its outer radius sets the peak.
+            radius = d/2
+            if spatial and (315.-expected[f'B{i}'])%360 <= math.degrees(expected['L']/radius):
+                radius += s
+            high = length+radius/math.sqrt(2) if spatial else length
             require(_near(thickness,s) and _near(blank,width) and _near(height,high),'Габарит листа')
     require(row['warnings'] and all('Неперекрытый выступ' in w for w in row['warnings']),
             'Предупреждения о разнесённых швах')

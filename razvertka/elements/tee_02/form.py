@@ -59,7 +59,7 @@ def projection(canvas,w,h,layout):
             label(x+dx*(r*scale+22),y+dy*(r*scale+22),f'L{i+1}')
         else:
             label(max(u for u,_ in ring)+16,y+5,'L1')
-            left,right = min(u for u,_ in ring),max(u for u,_ in ring)
-            canvas.create_line(left,y,right,y,fill=ink,arrow='both',arrowshape=(5,6,2))
+            half = v['D']*scale/2
+            canvas.create_line(x-half,y,x+half,y,fill=ink,arrow='both',arrowshape=(5,6,2))
             label(x,min(t for _,t in ring)-13,'D')
     canvas.create_oval(cx-2.5,cy-2.5,cx+2.5,cy+2.5,fill=ink,outline='white')

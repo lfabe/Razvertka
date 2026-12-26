@@ -11,6 +11,16 @@ from .test_tee_form import before
 
 
 class SpatialPage(TestCase):
+    def test_inner_diameter_arrow_uses_inner_edges(self):
+        page = Tee2().form()
+        def width(v):
+            canvas = Mock()
+            page.draw(canvas,410,375,page.evaluate(v)[2])
+            arrows = [c.args for c in canvas.create_line.call_args_list if c.kwargs.get('arrow')=='both']
+            x,_,y,_ = arrows[0]
+            return y-x
+        self.assertAlmostEqual(width(dict(tee2(),basis='inner',D=196.))/width(tee2()),.98)
+
     def test_no_angle_field_in_the_spatial_view(self):
         page = Tee2().form()
         self.assertEqual(page.inputs,tee2())
