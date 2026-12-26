@@ -126,9 +126,9 @@ def read_kit(app, files, row, element):
     hashes = _hashes(files)
     with _window(app, files, 'root') as b:
         snap = capture(b, element)
-        require(not snap.changes and not snap.conflicts and not snap.movements, 'Ошибка перечитывания отвода')
+        require(not snap.changes and not snap.conflicts and not snap.movements, 'Ошибка перечитывания сборки')
         layout = element.plan_change(dict(snap.root.inputs), snap.measurements)
-        order = roles(layout.inputs['m'])
+        order = tuple(m.role for m in layout.members)
         errors = []
         separation = assembly._separation
         def record(first, second):

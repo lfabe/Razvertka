@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import math
 
 from razvertka.catalog import application_catalog
-from .model import KitError
+from .model import HalfJoint, KitError
 
 
 TOL = .001
@@ -108,10 +108,11 @@ def seam_steps(layout, joint, *, inner=False):
     if 'P' in members[joint.first].inputs:
         return _linear_steps(members[joint.first],members[joint.second],joint.normal,inner)
     rims = [_rim(members[r], joint.normal, inner) for r in roles]
-    cuts = sorted({0., math.tau, *(t for arcs in rims for a in arcs for t in a[:2])})
+    begin_cut,end_cut = (math.pi/2,3*math.pi/2) if isinstance(joint,HalfJoint) else (0.,math.tau)
+    cuts = sorted({begin_cut, end_cut, *(t for arcs in rims for a in arcs for t in a[:2])})
     steps = []
     for lo, hi in zip(cuts, cuts[1:]):
-        if hi-lo < 1e-12:
+        if hi-lo < 1e-12 or lo<begin_cut or hi>end_cut:
             continue
         a, b = (_boundary(arcs, (lo+hi)/2) for arcs in rims)
         # On the two circular transitions the radius rises monotonically.

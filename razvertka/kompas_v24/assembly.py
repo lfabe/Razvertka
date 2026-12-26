@@ -7,7 +7,7 @@ from ruled_lap_v24 import WindowsCom, coords, model_objects
 from razvertka.catalog import application_catalog
 from razvertka.composite.files import check_files, inspect_path
 from razvertka.composite.joints import TOL, classify, seam_steps
-from razvertka.composite.model import KitError, Layout, Occurrence, Pose
+from razvertka.composite.model import HalfJoint, KitError, Layout, Occurrence, Pose
 from razvertka.composite.records import Link, Root, dump, element_for, match
 from razvertka.composite.round_members import span
 from razvertka.elements.straight_section import StraightSection
@@ -218,6 +218,83 @@ def _world_direction(pose, v):
     return tuple(math.sumprod(v, row) for row in zip(pose.x, pose.y, pose.z))
 
 
+def _branch_ends(layout, member, pose):
+    """Two cuts bound the same end. Both normals must point outwards."""
+    role = member.role
+    ends = {}
+    for i,j in enumerate(layout.joints):
+        if role not in (j.first,j.second):
+            continue
+        sign = 1 if j.first==role else -1
+        _require(isinstance(j,HalfJoint) and sign*math.sumprod(j.normal,pose.z)<-1e-9
+                 and sign not in ends,'Положение срезов тройника.',role)
+        ends[sign] = (i,j.center,j.normal,sign)
+    _require(set(ends)=={-1,1} and ends[1][1]==ends[-1][1],'Общий центр тройника.',role)
+    axis = member.pose.z
+    center = tuple(x+d*member.inputs['H'] for x,d in zip(ends[1][1],axis))
+    ends[0] = (None,center,axis,1)
+    return ends
+
+
+def _split_arc(arc,radius,split):
+    """Sample each side and the crest on both the base and the raised lip."""
+    start = math.radians(arc['start_deg'])
+    sweep = math.radians(arc['sweep_deg'])
+    cx,cy = arc['center']
+    a,b = split
+    angle = math.atan2(b,a)
+    ratio = -(a*cx+b*cy)/(math.hypot(a,b)*radius)
+    bounds = {0.,sweep}
+    if abs(ratio)<=1.:
+        delta = math.acos(ratio)
+        for root in (angle+delta,angle-delta):
+            t = (root-start)%math.tau
+            if 1e-10 < t < sweep-1e-10:
+                bounds.add(t)
+    cuts = sorted(bounds)
+    for lo,hi in zip(cuts,cuts[1:]):
+        for t in ((lo+hi)/2,lo,hi):
+            yield cx+radius*math.cos(start+t),cy+radius*math.sin(start+t)
+
+
+def _branch_profile(pose,ends,p,walls,caps,role):
+    """Trace three real rims of a tee leg. A single arc can touch both cuts."""
+    split = tuple(_local_z(pose,ends[1],x,y)-_local_z(pose,ends[-1],x,y)
+                  for x,y in ((1.,0.),(0.,1.)))
+    _require(math.hypot(*split)>1e-10,'Совпали плоскости срезов.',role)
+    unused = {f.Reference for group in caps.values() for f in group}
+    for arc in p.profile():
+        for depth in (0.,p.thickness):
+            radius = arc['radius']-depth
+            matches = [f for f in walls if abs(f.Radius-radius)<=TOL]
+            for x,y in _split_arc(arc,radius,split):
+                levels = {k:_local_z(pose,end,x,y) for k,end in ends.items()}
+                low = max(levels[-1],levels[1])
+                _require(low<levels[0],'Срез дошёл до свободного торца.',role)
+                for side,z in levels.items():
+                    if side and z<low-1e-8:
+                        continue
+                    matches = [f for f in matches if 0<=f.GetDistanceToPoint(x,y,z)<=TOL]
+                    _require(matches,'Не подтверждены стенки или толщина тройника.',role)
+                    rim = [f.Reference for f in caps[side] if 0<=f.GetDistanceToPoint(x,y,z)<=TOL]
+                    _require(rim,'Кромка не доходит до плоскости среза тройника.',role)
+                    unused.difference_update(rim)
+            _require(len(matches)==1,'Неоднозначная стенка тройника.',role)
+            walls.remove(matches[0])
+    _require(not walls and not unused,'Лишние грани звена тройника.',role)
+
+
+def _branch_caps(pose,ends,groups,role):
+    caps = {-1:[],1:[],0:groups[1]}
+    for face in groups[-1]:
+        normal = _world_direction(pose,coords(face.GetNormal(.5,.5)))
+        matches = [k for k in (-1,1) if math.dist(normal,tuple(k*d for d in ends[k][2]))<1e-6]
+        _require(len(matches)==1,'Лишняя плоскость торца тройника.',role)
+        caps[matches[0]].append(face)
+    _require(all(caps.values()),'Отсутствует срез тройника.',role)
+    return caps
+
+
 def _ends(layout, member, pose, p):
     # Local Z increases through the stock. A 202 runs from cut to free end.
     ends = {}
@@ -340,7 +417,8 @@ def _interior_cut(api, face, nz):
 def _section(api, part, member, layout, pose):
     role = member.role
     p = application_catalog().get(member.key).prepare(dict(member.inputs)).geometry
-    ends = _ends(layout, member, pose, p)
+    branch = member.key == 'cylinder.04'
+    ends = _branch_ends(layout,member,pose) if branch else _ends(layout, member, pose, p)
     feat = api.query(part, 'IFeature7')
     faces = model_objects(api, feat, 6, 'IFace')
     body = api.query(faces[0].Body, 'IBody7')
@@ -369,10 +447,12 @@ def _section(api, part, member, layout, pose):
     count = len(p.profile()) if straight else 4
     bends = sum(piece.arc for piece in p.profile()) if straight else 4
     _require(len(walls)==2*bends and len(sides)==2*(count-bends)+2
-             and all(len(v)==count for v in caps.values()),
+             and len(caps[1])==count and (branch or len(caps[-1])==count),
              'Не подтверждены стенки, шов и торцы обечайки.', role)
     _require(not any(f.IsConnectedWith(cap) for f in cuts for group in caps.values() for cap in group),
              'Сторонний вырез затрагивает кромку торца.', role)
+    if branch:
+        caps = _branch_caps(pose,ends,caps,role)
     # Interior subtractions cannot extend the shell past either cap.
     result = {}
     radius = math.hypot(p.A/2+p.s,p.B/2) if straight else p.diameter/2+p.thickness
@@ -387,7 +467,10 @@ def _section(api, part, member, layout, pose):
     if straight:
         _straight_profile(pose,ends,p,walls,sides,caps,role)
         return result,(p.A/2,p.B/2,p.Rv,p.s,getattr(p,'n',4))
-    _profile(pose, ends, p, walls, caps, role)
+    if branch:
+        _branch_profile(pose,ends,p,walls,caps,role)
+    else:
+        _profile(pose, ends, p, walls, caps, role)
     return result, (p.diameter/2, p.diameter/2-p.thickness)
 
 
