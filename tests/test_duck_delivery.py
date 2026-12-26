@@ -10,7 +10,7 @@ from probes.v24.duck_delivery import verify_delivery
 
 class Delivery(TestCase):
     def test_install_path_with_spaces(self):
-        from probes.v24.duck_delivery import install_args
+        from probes.v24.release import install_args
         target = Path('Проба установки')
         self.assertTrue(install_args(['msiexec','/i','sample.msi'], target)
                         .endswith(' INSTALLDIR="Проба установки"'))

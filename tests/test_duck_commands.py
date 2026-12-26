@@ -14,6 +14,7 @@ from razvertka.composite.inspect import capture
 from razvertka.composite.model import Outcome
 from razvertka.composite.records import dump
 from razvertka.elements.transition_02.adapter import Duck
+from tests.catalog_cases import READY
 from tests.duck_cases import nominal
 from tests.kit_fake import FakeBackend
 from tests.test_kit_repair import Model
@@ -51,8 +52,8 @@ class DuckCommands(unittest.TestCase):
         self.assertEqual(self.catalog.kind('transition.02'), 'composite')
         self.assertEqual(self.catalog.kind('cone.02'), 'part')
         self.assertEqual(self.duck.editable_fields('right'), ('B3',))
-        self.assertEqual(len(application_catalog().list_ready()), 12)
-        self.assertEqual(len([e.form() for e in self.catalog.list_ready()]), 12)
+        self.assertEqual(tuple(e.key for e in application_catalog().list_ready()), READY)
+        self.assertEqual(tuple(e.form().key for e in self.catalog.list_ready()), READY)
         with self.assertRaises(ValueError):
             self.catalog.register_composite(self.duck)
         with self.assertRaises(ValueError):
@@ -128,7 +129,7 @@ class DuckCommands(unittest.TestCase):
     def test_switch_back_to_cone(self):
         cone = self.catalog.get('cone.02')
         def answer(kind, prompt):
-            self.assertEqual(len(prompt.pages), 12)
+            self.assertEqual(tuple(page.key for page in prompt.pages), READY)
             return cone.key, cone.form().inputs, True
         self.ask.side_effect = answer
         with patch.object(workflow, 'create', return_value=NS(tree=NS(issues=[]))) as single:

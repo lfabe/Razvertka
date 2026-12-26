@@ -41,10 +41,11 @@ class StandaloneTests(unittest.TestCase):
                        for name in ("adapter", "form", "geometry", "reader"))
         extra = {
             'elements.transition_02': 'adapter form geometry reader',
+            'elements.elbow_01': 'adapter form geometry reader',
             'elements.cone_05': 'adapter form geometry reader profile development model trim',
             'elements.cone_06': 'adapter form geometry reader',
             'kompas_v24': 'session assembly kit_backend kit_session kit_storage',
-            'composite': 'commands create edit files inspect joints journal model records recovery repair',
+            'composite': 'commands create edit files inspect joints journal model records recovery repair round_members',
         }
         added = {f'razvertka.{package}.{module}' for package, names in extra.items()
                  for module in names.split()}
