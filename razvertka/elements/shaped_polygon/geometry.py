@@ -39,6 +39,8 @@ class Polygon(StraightSection):
         object.__setattr__(self, 'n', count(self.n))
         if self.Rm-self.Rv-self.s <= TOL:
             raise ValueError('Между скруглениями не осталось прямых граней. Увеличьте радиус сечения.')
+        if 2*(self.Rv+self.s)*math.sin(math.pi/self.n) <= TOL:
+            raise ValueError('Слишком короткая хорда скругления. Увеличьте Rv или уменьшите n.')
         self.check_section()
 
     @property

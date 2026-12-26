@@ -83,7 +83,7 @@ def trim(com, context, part, p, roles):
 
 
 def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *,
-              allow_horizontal=False, original_points=None, depth=None):
+              allow_horizontal=False, original_points=None, depth=None, retry_depth=None):
     q = com.query
     container = q(part, "IModelContainer")
     if not context.before:
@@ -108,7 +108,19 @@ def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *,
     for side in (True, False):
         cut.SetExtrusionType(side, 0)
         cut.SetDepth(side, p.diameter + p.thickness if depth is None else depth)
-    checked(cut.Update() and cut.Valid and not q(cut, "IFeature7").ObjectError, name)
+
+    def rebuild():
+        return cut.Update() and cut.Valid and not q(cut, "IFeature7").ObjectError
+
+    valid = rebuild()
+    if not valid and retry_depth is not None and q(cut, "IFeature7").ObjectError == 34:
+        # v24 may fail the Boolean for one extent of the tool outside the sheet.
+        # Keep the same operation, sketch, planes and dimensions of the part.
+        context.session.assert_current()
+        for side in (True, False):
+            cut.SetDepth(side, retry_depth)
+        valid = rebuild()
+    checked(valid, name)
 
 
 def check_folded(com, part, roles, p):

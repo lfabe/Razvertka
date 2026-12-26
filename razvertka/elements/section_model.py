@@ -106,6 +106,7 @@ def build(context, p, roles, element):
     for top, prefix, name in ((False,"base","Нижний срез"), (True,"top","Верхний срез")):
         session.assert_current()
         apply_cut(com, context, part, p, roles, prefix, part.DefaultObject(2),
-                  p.contour(top), name, allow_horizontal=True, depth=p.cut_depth)
+                  p.contour(top), name, allow_horizontal=True, depth=p.cut_depth,
+                  retry_depth=p.cut_depth/2+5.)
     return finish_trimmed(com, context, doc, native, part, unfold, roles, p, verify_folded, verify_flat,
                           view=SimpleNamespace(s=1., k=0.))

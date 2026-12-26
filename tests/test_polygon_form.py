@@ -30,6 +30,14 @@ class PolygonPage(TestCase):
             self.assertNotIn('A',labels)
             self.assertTrue(canvas.create_oval.called)
 
+    def test_range_includes_margin_both_in_hint_and_rejection(self):
+        page = PolygonPipe().form()
+        hint = page.hint(page.profile(),False)
+        self.assertIn('45,960524',hint)
+        with self.assertRaisesRegex(ValueError, '45,960524'):
+            PolygonPipe().prepare(nominal(P=45.961))
+        PolygonPipe().prepare(nominal(P=45.960))
+
     def test_measured_n_is_dimensionless(self):
         m = NS(**nominal(n=8,R=110.,basis='circumscribed'),complete=True,
                errors={},changes={'n':(6,8),'R':(100.,110.)})

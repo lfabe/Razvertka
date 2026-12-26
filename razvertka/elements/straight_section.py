@@ -21,7 +21,7 @@ class StraightSection:
         if not lo+TOL < self.P < hi-TOL:
             if hi-lo <= 2*TOL:
                 raise ValueError('На стенке не хватает места для полки и перехода. Увеличьте сечение.')
-            raise ValueError(f'Шов выходит на скругление. Задайте P в пределах {lo:g} < P < {hi:g} мм.')
+            raise ValueError(f'Шов выходит на скругление. Задайте смещение {self.placement_limits}.')
         if self.low <= TOL:
             raise ValueError('Срезы пересекаются на стенке или выступе шва. Увеличьте H.')
         if (self.datum <= TOL or self.datum+(self.A+self.s)*self.slopes[1] <= TOL
@@ -40,6 +40,14 @@ class StraightSection:
     def range_p(self):
         length = self.half_straight
         return -length+3*self.s, length-self.L
+
+    @property
+    def placement_limits(self):
+        low, high = self.range_p
+        # Include the same clearance in both the preview and the input error.
+        def fmt(value):
+            return format(value,'.12g').replace('.',',')
+        return f'{fmt(low+TOL)} < P < {fmt(high-TOL)} мм'
 
     @property
     def slopes(self):

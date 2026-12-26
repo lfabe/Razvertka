@@ -31,10 +31,9 @@ class RectangularForm(CylinderForm):
         other = cls.basis_values(p, not inner)
         label = 'Снаружи' if inner else 'Внутри'
         fmt = lambda v: number(round(v,3))
-        low, high = p.range_p
         return (f"{label}   {fmt(other['A'])} × {fmt(other['B'])} мм    ·    "
                 f"Длина развёртки ≈ {fmt(p.blank_length)} мм\n"
-                f"P от середины стенки B, «+» вверх по схеме    {fmt(low)} < P < {fmt(high)} мм")
+                f"P от середины стенки B, «+» вверх    {p.placement_limits}")
 
     @staticmethod
     def draw(canvas, p, inner):

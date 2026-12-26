@@ -13,7 +13,7 @@ class InstalledPolygon(unittest.TestCase):
         instance = str(uuid4())
         state = dict(input=True,documents=0,libraries='1'*64)
         self.assertEqual(VERSION,'0.15.0')
-        self.assertEqual(EXPECTED,((nominal(),False),(nominal(L=7.),False)))
+        self.assertEqual(EXPECTED,((nominal(),False),(nominal(L=7.,n=4),False)))
         evidence = [dict(revision=i,key=e.key,flat=flat,actual=values,solid=True,
                          instance=instance,features=ids.copy(),length=e.prepare(values).geometry.blank_length,
                          thickness=values['s']) for i,(values,flat) in enumerate(EXPECTED,1)]

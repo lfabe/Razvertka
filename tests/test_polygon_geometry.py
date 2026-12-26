@@ -64,6 +64,10 @@ class PolygonGeometry(TestCase):
                     a,b = p.limits(x)
                     self.assertTrue(0 < a < b < p.stock)
 
+    def test_reject_unreadable_corner_before_creation(self):
+        with self.assertRaisesRegex(ValueError,'хорд'):
+            polygon(n=64,Rm=220.,s=.004,Rv=.005)
+
     def test_limits_and_modes(self):
         for changes in (dict(n=True),dict(n=3),dict(n=5),dict(n=66),dict(n=4.2),
                         dict(Rm=10.),dict(Rv=0.),dict(P=46.),dict(P=-46.),dict(L=52.),

@@ -37,11 +37,10 @@ class PolygonForm(CylinderForm):
 
     @staticmethod
     def hint(p, inner):
-        low, high = p.range_p
         fmt = lambda v: number(round(v,3))
         other = 'Rm = '+fmt(p.Rm) if inner else 'Rb = '+fmt(p.Rb)
         return (f"{other} мм    ·    Длина развёртки ≈ {fmt(p.blank_length)} мм\n"
-                f"P от середины грани, «+» вверх по схеме    {fmt(low)} < P < {fmt(high)} мм")
+                f"P от середины грани, «+» вверх    {p.placement_limits}")
 
     @staticmethod
     def draw(canvas, p, inner):
