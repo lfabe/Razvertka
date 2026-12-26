@@ -10,6 +10,10 @@ class Duck:
     title = 'Утка'
     algorithm = 1
 
+    def form(self, measurement=None):
+        from .form import DuckForm
+        return DuckForm(self, measurement)
+
     def prepare(self, inputs: dict) -> Layout:
         return solve(inputs)
 

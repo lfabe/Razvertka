@@ -138,6 +138,17 @@ class KitBackend:
         h.assert_current()
         return missing
 
+    def choose(self, missing, prompt):
+        """Expose the correct tree while selection is allowed. Restore the launch tab."""
+        kit = self.session
+        try:
+            kit.activate(missing.role if missing.kind == 'operation' else 'root')
+            if prompt(missing.reason + ' Затем нажмите ОК для проверки.') is not True:
+                return None
+            return self.selected(missing)
+        finally:
+            kit.return_to(missing.origin)
+
     def selected(self, missing):
         kit = self.session
         try:

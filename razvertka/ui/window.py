@@ -1,8 +1,9 @@
 """One Tk event loop per command. Only the worker thread owns the COM session."""
 from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
 from queue import Empty, Queue
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from razvertka.commands import execute
 
@@ -32,7 +33,7 @@ class Window:
         root.bind("<Return>", self.submit)
         self.body = ttk.Frame(root, padding=(22, 18))
         self.body.pack(fill="both", expand=True)
-        self.busy("Чтение детали…" if mode == "edit" else "Подключение к КОМПАСу…")
+        self.busy("Чтение модели…" if mode == "edit" else "Подключение к КОМПАСу…")
 
     def clear(self):
         self.release_controls()
@@ -110,6 +111,14 @@ class Window:
         for child in self.panel.winfo_children():
             child.destroy()
         self.page = self.prompt.pages[index]
+        kit = getattr(self.page, "composite", False)
+        self.notice.configure(wraplength=680 if kit else 580)
+        self.status.configure(wraplength=700 if kit else 580)
+        if kit:
+            label = "Перестроить и сохранить комплект" if self.prompt.edit else "Создать комплект…"
+            self.build.configure(text=label, width=0, padx=15)
+        else:
+            self.build.configure(text="Перестроить" if self.prompt.edit else "Построить", width=15, padx=0)
         self.controls = self.page.mount(self.panel, self.refresh)
         self.notice.pack_forget()
         if self.page.notice:
@@ -153,15 +162,19 @@ class Window:
             return "break"
         elif self.reply is not None and self.values is not None:
             native = getattr(self.page, "native_flat", True)
-            output = () if native else self.controls.output()
+            kit = getattr(self.page, "composite", False)
+            output = () if native or kit else self.controls.output()
             if output is None:
                 return "break"
             reply, self.reply = self.reply, None
             answer = self.page.key, self.values, native and self.flat.get()
             if output:
                 answer += (output,)
-            self.busy("Перестроение и проверка развёртки…" if self.prompt.edit
-                      else "Построение и проверка развёртки…")
+            if kit:
+                self.busy("Проверка комплекта…" if self.prompt.edit else "Подготовка комплекта…")
+            else:
+                self.busy("Перестроение и проверка развёртки…" if self.prompt.edit
+                          else "Построение и проверка развёртки…")
             reply.set_result(answer)
 
     def finish(self, result):
@@ -179,7 +192,29 @@ class Window:
             self.root.quit()
 
 
-def run(request, report):
+def _question(root, kind, payload):
+    if kind == "destination":
+        folder = filedialog.askdirectory(parent=root, mustexist=True,
+                                        title="Выберите папку для нового комплекта")
+        if not folder:
+            return None
+        name = simpledialog.askstring("Новый комплект", "Имя сборки и новой папки",
+                                      initialvalue=payload, parent=root)
+        return (Path(folder), name) if name is not None else None
+    if kind == "original":
+        reason, folder = payload
+        if not messagebox.askokcancel("Укажите исходную деталь", reason, parent=root, default="cancel"):
+            return None
+        path = filedialog.askopenfilename(parent=root, title="Исходная деталь комплекта",
+                                          initialdir=str(folder), filetypes=[("Детали КОМПАС", "*.m3d")])
+        return Path(path) if path else None
+    titles = {"repair": "Восстановление связи", "select": "Выбор в дереве КОМПАСа",
+              "reload": "Обновление размеров", "confirm": "Сохранение комплекта",
+              "recovery": "Восстановление комплекта"}
+    return messagebox.askokcancel(titles[kind], payload, parent=root, default="cancel")
+
+
+def run(request, report, catalog=None):
     root = tk.Tk()
     window = Window(root, request.mode)
     questions = Queue()
@@ -202,8 +237,7 @@ def run(request, report):
                 if kind == "form":
                     window.present(payload, reply)
                 else:
-                    title = "Восстановление связи" if kind == "repair" else "Обновление размеров"
-                    reply.set_result(messagebox.askokcancel(title, payload, parent=root, default="cancel"))
+                    reply.set_result(_question(root, kind, payload))
             except Exception as exc:
                 window.reply = None
                 reply.set_exception(RuntimeError(f"Не удалось показать окно. {exc}"))
@@ -211,11 +245,11 @@ def run(request, report):
 
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
-            task = pool.submit(execute, request, ask, report)
+            task = pool.submit(execute, request, ask, report, catalog)
             root.after(40, poll)
             root.mainloop()
             return int(task.result().code not in ("CREATED", "UPDATED", "UNCHANGED",
-                                                   "LINK_REPAIRED", "CANCELLED"))
+                                                   "LINK_REPAIRED", "RECOVERED", "CANCELLED"))
     finally:
         window.clear()
         root.destroy()

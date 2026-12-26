@@ -41,28 +41,60 @@ def prepare_inputs(element: Element, inputs: dict, flat: bool) -> Prepared:
     return element.prepare(dict(inputs))
 
 
+class Composite(Protocol):
+    key: str
+    title: str
+    group: str
+    algorithm: int
+
+    def form(self, measurement=None): ...
+    def prepare(self, inputs: dict): ...
+    def suffixes(self): ...
+    def recover(self, measured, basis): ...
+    def editable_fields(self, role): ...
+    def requires_sync(self, origin, measurements): ...
+    def plan_change(self, inputs, measurements): ...
+    def moved(self, actual, expected, layout): ...
+
+
 class Catalog:
     def __init__(self):
         self._elements = {}
+        self._kinds = {}
 
     def register(self, element: Element) -> None:
+        self._register(element, "part", ("unpack", "inspect_tree", "measure", "build", "verify", "same", "matches"))
+
+    def register_composite(self, element: Composite) -> None:
+        self._register(element, "composite", ("form", "suffixes", "recover", "editable_fields",
+                                               "requires_sync", "plan_change", "moved"))
+
+    def _register(self, element, kind, methods):
         for name in ("key", "title", "group"):
             value = getattr(element, name, None)
             if not isinstance(value, str) or not value or value.strip() != value:
                 raise ValueError(f"Не заполнено поле {name} элемента каталога.")
         if type(getattr(element, "algorithm", None)) is not int or element.algorithm < 1:
             raise ValueError("Не указана версия алгоритма.")
-        for method in ("prepare", "unpack", "inspect_tree", "measure", "build", "verify", "same", "matches"):
+        for method in ("prepare", *methods):
             if not callable(getattr(element, method, None)):
                 raise ValueError(f"Для {element.key} не реализован метод {method}.")
         if element.key in self._elements:
             raise ValueError(f"Элемент {element.key} уже зарегистрирован.")
         self._elements[element.key] = element
+        self._kinds[element.key] = kind
 
-    def get(self, key: str) -> Element:
+    def kind(self, key: str) -> str:
+        return self._kinds[key]
+
+    @property
+    def has_composites(self):
+        return "composite" in self._kinds.values()
+
+    def get(self, key: str) -> Element | Composite:
         return self._elements[key]
 
-    def list_ready(self) -> Tuple[Element, ...]:
+    def list_ready(self) -> Tuple[Element | Composite, ...]:
         return tuple(self._elements.values())
 
 

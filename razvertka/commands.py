@@ -4,6 +4,7 @@ from pathlib import Path
 
 from razvertka import workflow
 from razvertka.catalog import application_catalog, prepare_inputs
+from razvertka.composite.model import KitError
 from razvertka.kompas_v24 import tree, storage
 from razvertka.kompas_v24.session import connect, SessionError
 from razvertka.kompas_v24.update import UpdateError
@@ -51,24 +52,32 @@ def _success(result, before):
     return Result(code, "\n".join(lines), bool(result.tree.issues))
 
 
-def _command(session, mode, ask):
+def _command(session, mode, ask, catalog=None):
     editing = mode == "edit"
-    registry = application_catalog()
+    registry = catalog or application_catalog()
     doc = session.document
     path = doc.PathName if editing else None
     if editing:
         # An unsaved document has an empty PathName. Bind that state as well.
         session.expected_path = Path(path).resolve()
+        if registry.has_composites:
+            from razvertka.composite.commands import route_edit
+            result = route_edit(session, registry, ask)
+            if result is not None:
+                return result
 
     def confirm_current():
         session.assert_current()
         if editing and doc.PathName != path:
             raise SessionError("DOCUMENT_CHANGED")
 
-    def confirm(text):
-        accepted = ask("repair", text)
+    def checked_ask(kind, text):
+        accepted = ask(kind, text)
         confirm_current()
         return accepted
+
+    def confirm(text):
+        return checked_ask("repair", text)
 
     while True:
         confirm_current()
@@ -95,6 +104,8 @@ def _command(session, mode, ask):
         if answer is None:
             return CANCELLED
         confirm_current()
+        if not isinstance(answer, tuple) or len(answer) not in (3, 4):
+            return Result("INVALID_INPUT", "Неверный ответ формы.", True)
         key, inputs, flat, *outputs = answer
         if editing and not page.complete:
             return Result("INCOMPLETE", page.notice, True)
@@ -102,6 +113,11 @@ def _command(session, mode, ask):
             return Result("INVALID_INPUT", "При изменении нельзя заменить тип детали.", True)
         try:
             element = registry.get(key)
+            if registry.kind(key) == "composite":
+                from razvertka.composite.commands import backend_for, kit_result, run_kit
+                if editing or flat is not False or outputs:
+                    raise ValueError("Недопустимый режим комплекта.")
+                return kit_result(run_kit(backend_for(session), element, None, inputs, checked_ask))
             params = prepare_inputs(element, inputs, flat)
             if outputs and (len(outputs) != 1 or not hasattr(element, "export")):
                 raise ValueError("Для элемента не поддерживается отдельный вывод.")
@@ -133,14 +149,15 @@ def _command(session, mode, ask):
         return Result(success.code, success.message + f"\nРазвёртка сохранена в {folder}", success.warning)
 
 
-def execute(request, ask, report):
+def execute(request, ask, report, catalog=None):
     try:
-        with connect(request) as session:
+        registry = catalog or application_catalog()
+        with connect(request, interactive=registry.has_composites) as session:
             report("CONNECTED")
-            result = _command(session, request.mode, ask)
+            result = _command(session, request.mode, ask, registry)
     except SessionError as exc:
         result = Result(exc.code, SESSION_ERRORS.get(exc.code, "Не удалось подтвердить сеанс КОМПАСа."), True)
-    except (UpdateError, tree.GuardError, storage.StorageError, RecordError) as exc:
+    except (KitError, UpdateError, tree.GuardError, storage.StorageError, RecordError) as exc:
         result = Result(getattr(exc, "code", "INVALID_RECORD"), str(exc), True)
     except Exception as exc:
         result = Result("API_ERROR", f"Не удалось завершить команду. {exc}", True)
