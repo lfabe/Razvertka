@@ -10,6 +10,15 @@ from .test_branch import readings
 
 
 class BranchFormTest(TestCase):
+    def test_gap_remains_visible_when_outlet_moves(self):
+        page = Tee3().form()
+        page.poses = {m.role:m.pose for m in Tee3().prepare(inset()).members}
+        hint = page.evaluate(dict(inset(),L3=315.))[1]
+        self.assertIn('Зазор',hint)
+        self.assertIn('Перемест',hint)
+        self.assertIn('ответвление',hint)
+        self.assertEqual(len(hint.splitlines()),2)
+
     def test_both_arrow_lengths_follow_the_selected_diameter_basis(self):
         from math import dist
         page = Tee3().form()

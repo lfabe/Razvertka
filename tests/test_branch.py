@@ -15,6 +15,17 @@ def readings(v):
 
 
 class Branch(TestCase):
+    def test_insertion_cannot_substitute_for_an_exposed_outlet(self):
+        # At 90 degrees even the raised lip at z=85 is inside the 148 mm bore.
+        short = dict(inset(),A=90.,C=0.,L3=85.,L5=70.)
+        self.assertLess(hypot(short['L3'],62.),148.)
+        for v in (short,dict(short,L3=150.),dict(inset(),L3=180.,C=0.,B2=0.),
+                  dict(short,basis='inner',D=296.,d=116.,L3=149.)):
+            with self.subTest(v=v),self.assertRaisesRegex(KitError,'L3'):
+                Tee3().prepare(v)
+        for v in (dict(short,L3=150.01),dict(inset(),L3=181.01),seated()):
+            self.assertEqual(Tee3().prepare(v).inputs['L3'],v['L3'])
+
     def test_one_common_disagreement_leaves_other_fields_intact(self):
         from razvertka.composite.inspect import DimensionConflict
         for v in (seated(),inset()):
@@ -40,6 +51,35 @@ class Branch(TestCase):
         # The 71.5 mm envelope of the branch still hangs over the rim.
         with self.assertRaisesRegex(KitError,'торца'):
             Tee3().prepare(dict(seated(),A=90.,L1=320.,B2=357.))
+
+    def test_lip_on_the_opposite_side_clears_the_end(self):
+        edge = dict(seated(),A=90.,L1=321.,B2=180.)
+        with self.assertRaisesRegex(KitError,'торца'):
+            Tee3().prepare(dict(edge,B2=357.))
+        layout = Tee3().prepare(edge)
+        p = Tap().prepare(dict(layout.members[1].inputs)).geometry
+        self.assertEqual(p.bounds,(-71.5,70.,-70.,70.))
+        # x and sqrt(R²-y²) cannot both attain their maxima here.
+        oblique = dict(seated(),A=30.,B2=180.,C=65.,L1=660.)
+        Tee3().prepare(oblique)
+        with self.assertRaisesRegex(KitError,'торца'):
+            Tee3().prepare(dict(oblique,L1=645.))
+        # The raised lip is on the high side, so L3 need only clear r=60 on the low side.
+        Tee3().prepare(dict(inset(),C=0.,B2=180.,L3=180.1))
+
+    def test_bounds_include_the_transition_and_the_end_of_the_lip(self):
+        from math import radians
+        for angle in (0.,30.,90.,135.,189.,278.,343.,357.):
+            m = Tee3().prepare(dict(seated(),B2=angle)).members[1]
+            p = Tap().prepare(dict(m.inputs)).geometry
+            x0,x1,y0,y1 = p.bounds
+            for arc in p.profile():
+                for n in range(101):
+                    t = radians(arc['start_deg']+n*arc['sweep_deg']/100)
+                    u,v = arc['center']
+                    for r in (arc['radius'],arc['radius']-p.thickness):
+                        self.assertTrue(x0-1e-9<=u+r*cos(t)<=x1+1e-9)
+                        self.assertTrue(y0-1e-9<=v+r*sin(t)<=y1+1e-9)
 
     def test_reference_dimensions_and_positions(self):
         for v,q,tx,axial,saddle,widths in (

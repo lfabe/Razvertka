@@ -34,18 +34,16 @@ class BranchForm:
         except KitError as exc:
             raise ValueError(str(exc)) from exc
         main,tap = t.members
-        hint = [f"Отверстие   Ø {_fmt(2*main.inputs['Q'])} мм    ·    Радиус седловины   {_fmt(tap.inputs['Q'])} мм",
-                'Две листовые детали с отдельными развёртками']
+        sizes = f"Отверстие   Ø {_fmt(2*main.inputs['Q'])} мм    ·    Радиус седловины   {_fmt(tap.inputs['Q'])} мм"
+        moved = [TITLES[m.role].lower() for m in t.members if m.role in self.poses
+                 and self.element.moved(self.poses[m.role],m.pose,t)]
+        note = 'Переместятся — '+', '.join(moved) if moved else 'Две отдельные развёртки'
         if t.inputs['N']==1:
             s = t.inputs['s']
             outer = t.inputs['d']/2+(s if t.inputs['basis']=='inner' else 0.)
             gap = max(0.,main.inputs['Q']-outer-s)
-            hint[-1] = f'Зазор у полки нахлёста   {_fmt(gap)} мм    ·    Две отдельные развёртки'
-        moved = [TITLES[m.role].lower() for m in t.members if m.role in self.poses
-                 and self.element.moved(self.poses[m.role],m.pose,t)]
-        if moved:
-            hint[-1] = 'Переместятся — '+', '.join(moved)
-        return {k:t.inputs[k] for k in self.editable},'\n'.join(hint),t
+            note = f'Зазор у полки нахлёста   {_fmt(gap)} мм    ·    {note}'
+        return {k:t.inputs[k] for k in self.editable},sizes+'\n'+note,t
 
     def mount(self,parent,changed):
         return BranchControls(parent,self,changed)

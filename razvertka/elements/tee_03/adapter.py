@@ -63,8 +63,11 @@ class Tee3(RoundKit):
                    Q=radius-(s if inset else 0.))
         try:
             pipe = Run().prepare(run).geometry
-            pipe.clear_seam(r+s)
-            Tap().prepare(tap)
+            saddle = Tap().prepare(tap).geometry
+            pipe.clear_seam(saddle.outline)
+            if inset:
+                require(saddle.clears(radius,v['L3']),
+                        'Свободный торец не выходит за трубу. Увеличьте L3.')
         except (ValueError,ArithmeticError) as exc:
             raise KitError('INVALID_INPUT',str(exc)) from exc
         start = (v['L2']+v['L3']*b/a,v['C'],v['L3'])

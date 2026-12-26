@@ -15,6 +15,22 @@ from .branch_cases import inset,seated
 
 
 class CutReadback(TestCase):
+    def test_only_boolean_failure_on_the_saddle_permits_shorter_tool(self):
+        from types import SimpleNamespace as Obj
+        from razvertka.elements.tee_03.model import saddle_settings,update_tool
+        m = Tee3().prepare(dict(seated(),A=90.,B2=180.,L1=321.)).members[1]
+        p = Tap().prepare(dict(m.inputs)).geometry
+        first,second,*_ = saddle_settings(p,True)
+        self.assertEqual(second,(True,76.5))
+        self.assertGreater(first[1],second[1])
+        cut = Obj(Valid=False,Update=lambda:False)
+        self.assertFalse(update_tool(cut,Obj(ObjectError=34),main=False))
+        for code,main in ((34,True),(54,False),(0,False)):
+            with self.assertRaises(RuntimeError):
+                update_tool(cut,Obj(ObjectError=code),main=main)
+        cut.Valid,cut.Update = True,lambda:True
+        self.assertTrue(update_tool(cut,Obj(ObjectError=0),main=False))
+
     def test_opposite_normal_preserves_saddle_axis_and_swaps_depths(self):
         from razvertka.elements.tee_03.reader import check_depth
         from razvertka.elements.tee_03.model import saddle_settings

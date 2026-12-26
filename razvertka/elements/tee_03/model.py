@@ -42,9 +42,18 @@ def saddle_settings(p,direction):
     # opposite normal and a shorter tool which still covers the entire
     # projection of the stock, with 5 mm of clearance. Same cylinder.
     short = p.stock*p.b+(p.diameter/2+p.thickness)*p.a+5.
-    for depth in (p.depth(True),short):
-        yield direction,depth
-        yield not direction,depth
+    for normal in (direction,not direction):
+        yield normal,p.depth(True)
+        yield normal,short
+
+
+def update_tool(tool,feature,*,main):
+    updated = tool.Update()
+    error = feature.ObjectError
+    if not main and error==34:
+        return False
+    checked(updated and tool.Valid and not error,f'Вырез по цилиндру, код {error}')
+    return True
 
 
 def _circle(com,sketch,p,creating):
@@ -117,10 +126,12 @@ def trim(com,context,part,p,roles):
             context.session.assert_current()
         for side in (True,False):
             tool.SetDepth(side,p.depth(side) if main else depth)
-        checked(tool.Update() and tool.Valid and not q(tool,'IFeature7').ObjectError,'Вырез по цилиндру')
-        if main or len(model_objects(com,q(tool,'IFeature7'),6,'IFace'))>=4:
+        feature = q(tool,'IFeature7')
+        if not update_tool(tool,feature,main=main):
+            continue
+        if main or len(model_objects(com,feature,6,'IFace'))==4:
             return
-    raise RuntimeError('КОМПАС объединил грани седловины у нахлёста. Измените угол шва B2.')
+    raise RuntimeError('КОМПАС не построил четыре грани седловины. Измените угол шва B2.')
 
 
 class Rim:
@@ -166,7 +177,7 @@ def check_seam(com,faces,p):
             checked(len(pair)>=2,'Потерян контакт шва у врезки')
     checked(len(pair)==2,'Неоднозначный нахлёст врезки')
     mid = r-p.thickness/2
-    z = (p.height if isinstance(p,Header) else p.low)/2
+    z = (p.height if isinstance(p,Header) else p.height_at(mid*math.cos(b),mid*math.sin(b)))/2
     point = (mid*math.cos(b),mid*math.sin(b),z)
     fixed = [f for f in faces if f.IsPlanar and 0<=f.GetDistanceToPoint(*point)<=TOL]
     checked(len(fixed)==1,'Продольная грань шва врезки')
