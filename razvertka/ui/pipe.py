@@ -57,7 +57,7 @@ class PipeControls:
         from tkinter import ttk
 
         self.page = page
-        self.inner = tk.BooleanVar(parent, value=page.inputs["basis"] == page.bases[1])
+        self.inner = tk.BooleanVar(parent, value=len(page.bases)>1 and page.inputs["basis"] == page.bases[1])
         self.editing = page.editing
         self.changed = changed
         self.traces = []
@@ -70,7 +70,7 @@ class PipeControls:
         basis = ttk.Frame(parent)
         basis.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         ttk.Label(basis, text=page.basis_labels[0], style="Strong.TLabel").pack(side="left")
-        for text, value in ((page.basis_labels[1], False), (page.basis_labels[2], True)):
+        for text, value in zip(page.basis_labels[1:], (False,True)):
             button = ttk.Radiobutton(basis, text=text, variable=self.inner, value=value)
             self.radios.append(button)
             button.pack(side="left", padx=(14, 0))
@@ -97,7 +97,8 @@ class PipeControls:
         if page.complete:
             for var in self.fields.values():
                 self.traces.append((var, var.trace_add("write", changed)))
-            self.traces.append((self.inner, self.inner.trace_add("write", self.switch_basis)))
+            if self.radios:
+                self.traces.append((self.inner, self.inner.trace_add("write", self.switch_basis)))
             parent.after_idle(self.entries[0].focus_set)
 
     def dispose(self):
