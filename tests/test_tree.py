@@ -154,7 +154,7 @@ class TreeTests(unittest.TestCase):
             api.writes.clear()
             self.reject(api,'UNVERIFIED_TREE')
 
-    def test_eccentric_profiles_and_five_bends(self):
+    def loft_sample(self,element,bend_count,edge_count,vertex_count):
         from dataclasses import replace
         api = Cone()
         p = api.part
@@ -163,27 +163,42 @@ class TreeTests(unittest.TestCase):
         shell = api.roles["shell"]
         shell.ModelObjectType = 606
         shell.Sketch2 = upper
-        bend = Object(api,540,Part=p)
-        shell.nested.append(bend)
+        bends = [Object(api,540,Part=p) for _ in range(bend_count-4)]
+        shell.nested.extend(bends)
         api.roles.update(upperPlane=plane,upperProfile=upper)
-        api.record = replace(api.record,element="cone.05",features=dict.fromkeys(tree.ECCENTRIC_TYPES))
+        api.record = replace(api.record,element=element,features=dict.fromkeys(tree.ECCENTRIC_TYPES))
         p.nested[2:2] = [plane,upper]
-        api.objects.extend([plane,upper,bend])
+        api.objects.extend([plane,upper,*bends])
         for node, parent in [(plane,api.system[1]),(upper,api.system[4]),(upper,plane),
-                             (shell,upper),(bend,shell)]:
+                             (shell,upper),*((bend,shell) for bend in bends)]:
             node.parents.append(parent)
             parent.children.append(node)
-        for role,count,vertices in [("profile",1,3),("upperProfile",5,15),("trimSketch",45,90)]:
+        for role,count,vertices in [("profile",edge_count-4,vertex_count-12),
+                                      ("upperProfile",edge_count,vertex_count),("trimSketch",45,90)]:
             for kind in [7]*count+[8]*vertices:
                 edge = Object(api,kind,Part=p)
                 edge.Owner = api.roles[role]
                 api.objects.append(edge)
+        return api,shell
+
+    def test_transition_counts_and_missing_corner(self):
+        api,shell = self.loft_sample('transition.01',17,21,59)
+        self.assertEqual(api.check().foreign,())
+        shell.nested.pop()
+        api.writes.clear()
+        self.reject(api,'UNVERIFIED_TREE')
+        api,_ = self.loft_sample('transition.01',5,5,15)
+        api.writes.clear()
+        self.reject(api,'UNVERIFIED_TREE')
+
+    def test_eccentric_profiles_and_five_bends(self):
+        api,shell = self.loft_sample('cone.05',5,5,15)
         self.assertEqual(api.check().foreign,())
         shell.Sketch2 = api.roles["profile"]
         api.writes.clear()
         self.reject(api,"UNVERIFIED_TREE")
-        shell.Sketch2 = upper
-        shell.nested.remove(bend)
+        shell.Sketch2 = api.roles["upperProfile"]
+        shell.nested.pop()
         api.writes.clear()
         self.reject(api,"UNVERIFIED_TREE")
 

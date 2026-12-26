@@ -39,8 +39,11 @@ def _side(faces, p):
     return chain
 
 
-def _border(com, geo, roles, chain, p, corrections):
-    current = max(chain, key=lambda f:f.GetArea(0))
+def _border(com, geo, roles, chain, p, corrections, origin=None):
+    if origin is None:
+        current = max(chain, key=lambda f:f.GetArea(0))
+    else:
+        current, = [f for f in chain if 0 <= f.GetDistanceToPoint(*origin) <= .001]
     chain.remove(current)
     while chain:
         nxt, = [f for f in chain if f.IsConnectedWith(current)]
@@ -150,7 +153,38 @@ def _shell(com, context, part, geo, container, p, roles):
                  upperProfile=q(top, "IModelObject"), shell=obj)
 
 
+class ConeSurface:
+    strips = bends = 5
+    origin = None
+
+    def __init__(self,p):
+        self.cone = p
+        self.frame = None
+
+    def shell(self,com,context,part,geo,container,roles):
+        _shell(com,context,part,geo,container,self.cone,roles)
+
+    def fixed(self,faces):
+        return _fixed(faces,self.cone)
+
+    def outer(self,face):
+        return _outer(face,self.cone)
+
+    def side(self,faces):
+        return _side(faces,self.cone)
+
+    def check(self,context,com,body):
+        error = rim_deviation(com,body,self.cone)
+        context.notice = f"Отклонение на проверенных точках торцов основной стенки в развёртке до {error:.4f} мм."
+
+
 def build(context, p, roles):
+    return build_with_lap(context,ConeSurface(p),roles)
+
+
+def build_with_lap(context,surface,roles):
+    """A two-profile sheet with a constant lap trimmed on its final conical panel."""
+    p = surface.cone
     session = context.session
     session.assert_current()
     com = cad.WindowsCom()
@@ -165,15 +199,16 @@ def build(context, p, roles):
         params.Unfold = False
         cad.checked(not params.Unfold, "Сворачивание детали")
         context.mark()
-    _shell(com, context, part, geo, container, p, roles)
+    surface.shell(com, context, part, geo, container, roles)
 
     def faces():
         return cad.model_objects(com, q(part, "IFeature7"), 6, "IFace")
 
     def bend(kind, side):
-        cad.checked(len(side) == 5, "Пять сгибов")
+        count = surface.bends if kind == 536 else surface.strips
+        cad.checked(len(side) == count, "Число участков при разгибании или сгибании")
         op = container.SheetMetalBendedStraightens.Add(kind)
-        op.FixedFace = _fixed(faces(), p)
+        op.FixedFace = surface.fixed(faces())
         op.BendObjects = com.client.VARIANT(com.pc.VT_ARRAY|com.pc.VT_DISPATCH, side)
         cad.checked(op.Update() and op.Valid, "Разогнуть" if kind == 536 else "Согнуть")
         return q(op, "IModelObject")
@@ -182,27 +217,27 @@ def build(context, p, roles):
     for attempt in range(2):
         session.assert_current()
         if not context.before and attempt == 0:
-            roles["unbend"] = bend(536, [f for f in faces() if not f.IsPlanar and _outer(f, p)])
-            border = _border(com, geo, roles, _side(faces(), p), p, None)
+            roles["unbend"] = bend(536, [f for f in faces() if not f.IsPlanar and surface.outer(f)])
+            border = _border(com, geo, roles, surface.side(faces()), p, None, surface.origin)
             _write(com, roles["trimSketch"], border, None)
             cut = container.SheetMetalCuts.Add()
             cut.Sketch, cut.CutType, cut.Body, cut.Cut = (q(roles["trimSketch"], "ISketch"), 0,
                                                      q(roles["shell"], "ISheetMetalBody"), True)
             cad.checked(cut.Update() and cut.Valid, "Вырез нахлёста")
             roles["cut"] = q(cut, "IModelObject")
-            roles["rebend"] = bend(537, _side(faces(), p))
+            roles["rebend"] = bend(537, surface.side(faces()))
         else:
             history = q(doc, "IKompasDocument3D1")
             original = history.RollBackFeature
             try:
                 history.RollBackFeature = q(roles["trimSketch"], "IFeature7")
-                border = _border(com, geo, roles, _side(faces(), p), p, corrections)
+                border = _border(com, geo, roles, surface.side(faces()), p, corrections, surface.origin)
             finally:
                 history.RollBackFeature = original
             session.assert_current()
             _write(com, roles["trimSketch"], border, context.mark)
             native.RebuildDocument()
-        spans = spans_on_lip(com, faces(), p)
+        spans = spans_on_lip(com, faces(), p, surface.frame)
         try:
             check_spans(p, spans)
             break
@@ -216,9 +251,9 @@ def build(context, p, roles):
             cad.checked(max(map(abs, residual)) < .02, "Точность переноса подрезки")
             corrections = [residual[0]]+[(a+b)/2 for a, b in zip(residual, residual[1:])]+[residual[-1]]
     session.assert_current()
-    check_contact(faces(), p)
+    check_contact(faces(), surface.frame or p)
     if not context.before:
-        params.FixedFaces = _fixed(faces(), p)
+        params.FixedFaces = surface.fixed(faces())
         cad.checked(params.UpdateParam() and params.IsCreated, "Параметры развёртки")
     snapshot = rebuild_and_inspect(session, context.before.record) if context.before else None
 
@@ -230,10 +265,9 @@ def build(context, p, roles):
         session.assert_current()
         params.Unfold = True
         cad.checked(params.Unfold, "Развёртка")
-        cad.check_flat(com, body(), 5, p)
+        cad.check_flat(com, body(), surface.strips, p)
         if cycle == 0:
-            error = rim_deviation(com, body(), p)
-            context.notice = f"Отклонение на проверенных точках торцов основной стенки в развёртке до {error:.4f} мм."
+            surface.check(context,com,body())
         if cycle == 0 or not context.flat:
             params.Unfold = False
             cad.checked(not params.Unfold, "Сгибание")

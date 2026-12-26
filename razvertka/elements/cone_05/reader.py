@@ -86,10 +86,10 @@ def panel_width(bottom, split):
     return width
 
 
-def spans_on_lip(com, faces, p):
+def spans_on_lip(com, faces, p, frame=None):
     # The main wall and the last inside panel meet at the cut. The latter
     # is the smaller of the two contact faces near the small opening.
-    pt = p.contact(p.height*.9, .98)
+    pt = (frame or p).contact(p.height*.9, .98)
     pair = sorted((f for f in faces if not f.IsPlanar), key=lambda f:f.GetDistanceToPoint(*pt))[:2]
     cad.checked(len(pair) == 2, "Грани шва")
     lip = min(pair, key=lambda f:f.GetArea(0))
@@ -106,6 +106,8 @@ def spans_on_lip(com, faces, p):
         samples = []
         for i in range(9):
             x, y, z = cad.coords(c.GetPoint(a+(b-a)*i/8))
+            if frame is not None:
+                x,y,z = frame.inverse((x,y,z))
             r = p.bottom/2-p.k*z
             width = r*math.remainder(math.atan2(y, x-p.u*z)-p.b, math.tau)
             samples.append((z, width, math.hypot(x-p.u*z, y)-r))

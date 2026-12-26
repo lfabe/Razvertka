@@ -204,7 +204,10 @@ def _inspect(doc, roles, record):
     bends = {k for k in nested[shell] if objects[k][0] == BEND}
     unfolds = {k for k in root if objects[k][0] == UNFOLD}
     state_ok = not flat if "tip" in required else params.IsCreated
+    transition = required is ECCENTRIC_TYPES and record.element=='transition.01'
     bend_count = 5 if required is ECCENTRIC_TYPES else 4
+    if transition:
+        bend_count = 17
     if required is SECTION_TYPES:
         if record.element == "shaped.polygon":
             from razvertka.elements.shaped_polygon.geometry import count
@@ -266,7 +269,7 @@ def _inspect(doc, roles, record):
         expected[ids["upperPlane"]] = {defaults[1]}
         expected[ids["upperProfile"]] = {origin, ids["upperPlane"]}
         expected[shell].add(ids["upperProfile"])
-        sketches["profile"] = sketches["upperProfile"] = (5, 15)
+        sketches["profile"] = sketches["upperProfile"] = (21, 59) if transition else (5, 15)
         n = ECCENTRIC_SEGMENTS + 3
         sketches["trimSketch"] = (n, 2*n)
         loft = q(roles["shell"], "ISheetMetalLinearRuledShell")

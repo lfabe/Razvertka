@@ -7,17 +7,17 @@ from ruled_lap_v24 import WindowsCom, checked, coords, model_objects
 from .profile import edit_sketch
 
 
-def _read_edge(edge):
+def _read_edge(edge,z=0.):
     start,end = (coords(edge.GetPoint(side)) for side in (True,False))
-    if not edge.IsSketchEdge or not all(abs(p[2]) <= TOL for p in (start, end)):
-        raise ValueError('Профиль должен находиться в плоскости XY.')
+    if not edge.IsSketchEdge or not all(abs(p[2]-z) <= TOL for p in (start, end)):
+        raise ValueError('Профиль должен находиться в заданной плоскости.')
     if edge.IsStraight:
         return Piece(start[:2],end[:2])
     if not edge.IsArc:
         raise ValueError('В профиле допустимы отрезки и дуги окружностей.')
     curve = edge.MathCurve
     center = coords(curve.GetCentre())
-    if not (abs(center[2]) <= TOL and curve.Radius > TOL and
+    if not (abs(center[2]-z) <= TOL and curve.Radius > TOL and
             all(abs(math.dist(point,center)-curve.Radius) <= TOL for point in (start,end))):
         raise ValueError('Проверьте окружности профиля.')
     length = edge.GetLength(1)
@@ -29,7 +29,7 @@ def _read_edge(edge):
         mid = coords(curve.GetPoint((curve.ParamMin+curve.ParamMax)/2))
         for sweep in (angle,-angle):
             piece = Piece(start[:2],end[:2],center[:2],sweep)
-            if math.dist((*piece.point(.5),0.),mid)<=TOL:
+            if math.dist((*piece.point(.5),z),mid)<=TOL:
                 return piece
         raise ValueError('Проверьте середину полуокружности профиля.')
     return Piece(start[:2],end[:2],center[:2],angle)
