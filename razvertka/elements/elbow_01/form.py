@@ -1,10 +1,10 @@
-"""Segmented-elbow page, with a role selector for independent seam angles."""
+"""Segmented-elbow page, with a role selector for independent seam positions."""
 import math
 
 from razvertka.composite.model import KitError
-from razvertka.composite.round_members import with_shifts
+from ..cylinder_01.adapter import _number
 from razvertka.ui.pipe import number
-from .geometry import DIMENSIONS, MAX_SECTORS, roles, seams, sector_count, titles
+from .geometry import MAX_SECTORS, roles, seams, sector_count, titles
 
 
 _DEFAULT = dict(basis='outer', D=200., R=300., A=90., L1=100., L2=150.,
@@ -13,20 +13,20 @@ _LABELS = dict(D='Диаметр', s='Толщина стенки', L='Нахл�
                A='Угол поворота, °', L1='Прямой вход', L2='Прямой выход', m='Средних секторов')
 
 
-def resize_seams(values, count, saved=None):
+def resize_seams(values, count, saved=None, positions=seams, default="90"):
     """Keep raw text by role, including sectors hidden while typing a count."""
     if saved is None:
         saved = {}
-    saved.update({r: values[k] for r,k in seams(len(values)-2).items()})
-    return {k: saved.get(r, '90') for r,k in seams(count).items()}
+    saved.update({r: values[k] for r,k in positions(len(values)-2).items()})
+    return {k: saved.get(r, default) for r,k in positions(count).items()}
 
 
-def _notice(before, labels):
+def _notice(before, labels, change):
     if before is None:
         return ''
     if before.origin != 'root':
         return (f'{before.files["root"].name}  ·  {labels[before.origin].capitalize()}. '
-                'Здесь можно изменить только угол своего шва.')
+                f'Здесь можно изменить только {change} своего шва.')
     lines = ['Число секторов закреплено. Для другого состава создайте новый комплект.']
     if before.changes:
         lines.append('Изменено в модели    ' + '    ·    '.join(
@@ -46,6 +46,24 @@ class ElbowForm:
     composite = True
     native_flat = False
     complete = True
+    defaults = _DEFAULT
+    labels = _LABELS
+    basis_label = 'Диаметр'
+    bases = (('outer','Наружный'), ('inner','Внутренний'))
+    units = 'Размеры в мм   ·   0° ≤ B < 360°'
+    positions = staticmethod(seams)
+    new_seam = '90'
+    seam_label = 'Угол шва, °'
+    change = 'угол'
+    cut = 'A'
+    spans = ('D',)
+
+    def convert(self, values, target):
+        s = _number(values['s'],'s')
+        return {k:_number(values[k],k)+(2 if target=='outer' else -2)*s for k in self.spans}
+
+    def section(self, member):
+        return None
 
     def __init__(self, element, before):
         self.element = element
@@ -53,33 +71,32 @@ class ElbowForm:
         self.title = f'{element.group}   /   {element.title}'
         self.editing = before is not None
         self.origin = before.origin if before else 'root'
-        model = before.root.inputs if before else _DEFAULT
+        model = before.root.inputs if before else self.defaults
         self.count = model['m']
         keys = element.editable_fields(self.origin, model)
         self.editable = tuple(k for k in keys if not self.editing or k != 'm')
-        self.inputs = {k: before.actual.get(k) for k in model} if before else _DEFAULT.copy()
-        self.notice = _notice(before, titles(self.count))
-        self.shifts = ({r: before.measurements[r].shift for r in roles(self.count)[1:-1]}
-                       if before else {})
+        self.inputs = {k: before.actual.get(k) for k in model} if before else self.defaults.copy()
+        self.notice = _notice(before, titles(self.count), self.change)
+        self.measurements = before.measurements if before else None
         self.poses = {k: v.pose for k,v in before.placements.items()} if before else {}
 
     def evaluate(self, fields):
         try:
-            layout = self.element.prepare(fields)
-            if self.editing:
-                if layout.inputs['m'] != self.count:
-                    raise ValueError('Для другого числа секторов создайте новый комплект.')
-                layout = with_shifts(layout, self.shifts)
+            layout = (self.element.plan_change(fields,self.measurements)
+                      if self.editing else self.element.prepare(fields))
         except KitError as exc:
             raise ValueError(str(exc)) from exc
         inputs = dict(layout.inputs)
         count = inputs['m']
-        angle = layout.members[0].inputs['A']
+        angle = layout.members[0].inputs[self.cut]
         h = layout.members[1].inputs['H']
         fmt = lambda x: number(round(x, 3))
         hint = [f"Звеньев   {count+2}    ·    Стыков   {count+1}    ·    Срез   {fmt(angle)}°",
                 f"По внешней стороне, мм    Вход   {fmt(layout.members[0].inputs['H'])}    "
                 f"Сектор   {fmt(h)}    Выход   {fmt(layout.members[-1].inputs['H'])}"]
+        section = self.section(layout.members[0])
+        if section:
+            hint.append(f'Шов по оси Z    ·    {section.placement_limits}')
         labels = titles(count)
         moved = [labels[m.role] for m in layout.members if m.role in self.poses
                  and self.element.moved(self.poses[m.role], m.pose, layout)]
@@ -96,11 +113,15 @@ class ElbowForm:
 
 
 class ElbowControls:
+    positions = staticmethod(seams)
+    new_seam = '90'
+
     def __init__(self, parent, page, changed):
         import tkinter as tk
         from tkinter import ttk
 
         self.parent, self.page, self.changed = parent, page, changed
+        self.positions, self.new_seam = page.positions, page.new_seam
         self.fields, self.entries, self.traces = {}, {}, []
         self.layout = None
         self.basis = tk.StringVar(parent, value=page.inputs['basis'])
@@ -109,19 +130,19 @@ class ElbowControls:
         parent.rowconfigure(1, weight=1)
         bar = ttk.Frame(parent)
         bar.grid(row=0, column=0, columnspan=2, sticky='ew', pady=(0, 10))
-        ttk.Label(bar, text='Диаметр', style='Strong.TLabel').pack(side='left')
-        for key, title in (('outer','Наружный'), ('inner','Внутренний')):
+        ttk.Label(bar, text=page.basis_label, style='Strong.TLabel').pack(side='left')
+        for key, title in page.bases:
             radio = ttk.Radiobutton(bar, text=title, variable=self.basis, value=key)
             radio.pack(side='left', padx=(12,0))
             if 'basis' not in page.editable:
                 radio.state(['disabled'])
-        ttk.Label(bar, text='Размеры в мм   ·   0° ≤ B < 360°', style='Muted.TLabel').pack(side='right')
+        ttk.Label(bar, text=page.units, style='Muted.TLabel').pack(side='right')
         self.canvas = tk.Canvas(parent, width=410, height=390, bg='#eff6fb', highlightthickness=0)
         self.canvas.grid(row=1, column=0, sticky='nsew', padx=(0, 20))
         self.canvas.bind('<Configure>', self.draw)
         grid = ttk.Frame(parent)
         grid.grid(row=1, column=1, sticky='ns')
-        for i, (key, label) in enumerate(_LABELS.items()):
+        for i, (key, label) in enumerate(page.labels.items()):
             top = 9 if key == 'R' else 1
             ttk.Label(grid, text=key, style='Symbol.TLabel', width=3).grid(row=i, column=0, pady=(top, 1))
             ttk.Label(grid, text=label).grid(row=i, column=1, sticky='w', padx=(3, 12), pady=(top, 1))
@@ -139,28 +160,29 @@ class ElbowControls:
             else:
                 entry.state(['readonly'])
 
-        ttk.Separator(grid).grid(row=8, column=0, columnspan=3, sticky='ew', pady=(12, 10))
+        row = len(page.labels)
+        ttk.Separator(grid).grid(row=row, column=0, columnspan=3, sticky='ew', pady=(12, 10))
         ttk.Label(grid, text='Продольный шов', style='Strong.TLabel').grid(
-            row=9, column=0, columnspan=3, sticky='w', pady=(0, 5))
+            row=row+1, column=0, columnspan=3, sticky='w', pady=(0, 5))
         self.selector = ttk.Combobox(grid, state='readonly', font=('Segoe UI', 10), width=26)
-        self.selector.grid(row=10, column=0, columnspan=3, sticky='ew', ipady=2)
+        self.selector.grid(row=row+2, column=0, columnspan=3, sticky='ew', ipady=2)
         self.selector.bind('<<ComboboxSelected>>', self.select)
         self.symbol = ttk.Label(grid, style='Symbol.TLabel')
-        self.symbol.grid(row=11, column=0, pady=(7, 1))
-        ttk.Label(grid, text='Угол шва, °').grid(row=11, column=1, sticky='w', padx=(3, 12), pady=(7, 1))
+        self.symbol.grid(row=row+3, column=0, pady=(7, 1))
+        ttk.Label(grid, text=page.seam_label).grid(row=row+3, column=1, sticky='w', padx=(3, 12), pady=(7, 1))
         self.seam = ttk.Entry(grid, justify='right', width=15, font=('Segoe UI', 11))
-        self.seam.grid(row=11, column=2, sticky='ew', ipady=3, pady=(7, 1))
+        self.seam.grid(row=row+3, column=2, sticky='ew', ipady=3, pady=(7, 1))
         self.seam.bind('<FocusIn>', lambda e: e.widget.selection_range(0, 'end'))
         self.count = page.count
         self.saved_angles = {}
         self.variables = {}
         self.active = page.origin if page.origin != 'root' else 'inlet'
-        self.rebuild({k: number(page.inputs[k]) for k in seams(self.count).values()})
+        self.rebuild({k: number(page.inputs[k]) for k in self.positions(self.count).values()})
         if page.origin != 'root':
             self.selector.state(['disabled'])
             self.seam.focus_set()
         else:
-            first = next((k for k in DIMENSIONS if page.inputs[k] is None), 'D')
+            first = next((k for k in page.labels if page.inputs[k] is None), next(iter(page.labels)))
             self.entries[first].focus_set()
         self.watch(self.basis, self.switch_basis)
 
@@ -171,12 +193,20 @@ class ElbowControls:
         base = self.basis.get()
         if base == self.previous:
             return
-        self.previous = base
+        raw = {k:var.get() for k,var in self.fields.items()}
+        raw['basis'] = self.previous
         try:
-            d, s = (float(self.fields[k].get().replace(',', '.')) for k in ('D', 's'))
-            self.fields['D'].set(number(d+(2 if base == 'outer' else -2)*s))
-        except (ValueError, OverflowError):
-            self.fields['D'].set('')
+            converted = self.page.convert(raw,base)
+            values = {k:number(v) for k,v in converted.items() if math.isfinite(v)}
+            if len(values)!=len(converted):
+                raise ValueError()
+        except (ValueError,ArithmeticError):
+            self.basis.set(self.previous)
+            self.changed()
+            return
+        self.previous = base
+        for k,value in values.items():
+            self.fields[k].set(value)
 
     def resize(self, *_):
         try:
@@ -185,7 +215,8 @@ class ElbowControls:
             self.changed()
             return
         if count != self.count:
-            values = resize_seams({k: v.get() for k,v in self.variables.items()}, count, self.saved_angles)
+            values = resize_seams({k: v.get() for k,v in self.variables.items()}, count, self.saved_angles,
+                                  self.positions,self.new_seam)
             self.count = count
             self.rebuild(values)
         self.changed()
@@ -202,7 +233,7 @@ class ElbowControls:
             self.fields[k] = var
             self.watch(var, self.changed)
         labels = titles(self.count)
-        choices = [f'{k}    ·    {labels[r].capitalize()}' for r,k in seams(self.count).items()]
+        choices = [f'{k}    ·    {labels[r].capitalize()}' for r,k in self.positions(self.count).items()]
         self.selector['values'] = choices
         order = roles(self.count)
         self.selector.current(order.index(self.active) if self.active in order else 0)
@@ -211,7 +242,7 @@ class ElbowControls:
     def select(self, *_):
         i = self.selector.current()
         self.active = roles(self.count)[i]
-        k = f'B{i+1}'
+        k = self.positions(self.count)[self.active]
         self.symbol.configure(text=k)
         self.seam.configure(textvariable=self.variables[k])
         self.draw()
@@ -235,7 +266,8 @@ class ElbowControls:
         if self.layout is None or self.layout.inputs['m'] != self.count:
             canvas.create_text(w/2, h/2, text='Проверьте размеры для построения схемы', fill='#50667b')
             return
-        _diagram(canvas, w, h, self.layout, self.active)
+        member = next(m for m in self.layout.members if m.role==self.active)
+        _diagram(canvas, w, h, self.layout, self.active, self.page.section(member))
 
     def dispose(self):
         for variable, token in self.traces:
@@ -243,11 +275,12 @@ class ElbowControls:
         self.traces.clear()
 
 
-def _diagram(c, w, h, layout, active):
+def _diagram(c, w, h, layout, active, section=None):
     """True-scale elevation. The selected seam is also shown in its local plane."""
     v = layout.inputs
-    turn = math.radians(v['A'])
-    r = v['D']/2 + (v['s'] if v['basis'] == 'inner' else 0.)
+    angle_key = 'C' if section else 'A'
+    turn = math.radians(v[angle_key])
+    r = section.A/2 if section else v['D']/2 + (v['s'] if v['basis'] == 'inner' else 0.)
     radius = v['R']
     co, si = math.cos(turn), math.sin(turn)
     ink, guide, seam = '#075f9c', '#7498b1', '#b44b0b'
@@ -287,6 +320,10 @@ def _diagram(c, w, h, layout, active):
         c.create_polygon(outer[i], outer[i+1], inner[i+1], inner[i], outline=ink,
                          width=2 if i == selected else 1,
                          fill='#badff7' if i == selected else '#dcedf7')
+        if section:
+            c.create_line(*inner[i],*inner[i+1],fill=seam if i==selected else '#b58360',
+                          width=3 if i==selected else 1)
+            continue
         b = math.radians(member.inputs['B'])
         a, end = map(draw, rail(r*math.cos(b))[i:i+2])
         c.create_line(*a, *end, fill=seam if i == selected else '#b58360',
@@ -298,11 +335,15 @@ def _diagram(c, w, h, layout, active):
     label(cx+(radius-r)*scale*.48, cy+12, 'R')
     ar = (radius-r)*scale*.52
     if ar > 9:
-        c.create_arc(cx-ar, cy-ar, cx+ar, cy+ar, start=0., extent=v['A'],
+        c.create_arc(cx-ar, cy-ar, cx+ar, cy+ar, start=0., extent=v[angle_key],
                      style='arc', outline=ink, width=1)
-        label(cx+(ar+10)*math.cos(turn/2), cy-(ar+10)*math.sin(turn/2), 'A')
+        label(cx+(ar+10)*math.cos(turn/2), cy-(ar+10)*math.sin(turn/2), angle_key)
     dim(outside[0], (radius+r, 0.), (1.,0.), 'L1')
     dim(outside[-1], ((radius+r)*co, (radius+r)*si), (co,-si), 'L2')
+    if section:
+        span = v.get('A',section.A)
+        dim((radius-span/2,-v['L1']),(radius+span/2,-v['L1']),(0.,1.),'A' if 'A' in v else '2 Rm')
+        return _section_legend(c,w,h,section,selected,titles(v['m'])[active])
     dim((radius-v['D']/2,-v['L1']), (radius+v['D']/2,-v['L1']), (0.,1.), 'D')
 
     angle = layout.members[selected].inputs['B']
@@ -321,3 +362,34 @@ def _diagram(c, w, h, layout, active):
           f"{number(round(angle, 3))}°", seam, 'w')
     c.create_text(140, y+12, text='0° со стороны внешнего радиуса\nВид с локальной стороны +Z',
                   fill='#466178', font=('Segoe UI', 9), anchor='w')
+
+
+def _section_legend(c,w,h,p,selected,title):
+    ink,accent = '#075f9c','#b44b0b'
+    c.create_line(14,h-100,w-14,h-100,fill='#cbdfe9')
+    x,y = 67,h-50
+    scale = min(88/(p.A+p.s),70/p.B)
+    def project(u,v):
+        return x+scale*u,y-scale*v
+
+    pieces = p.profile()
+    for i,piece in enumerate(pieces):
+        points = [project(*piece.point(j/12)) for j in range(13)] if piece.arc else [
+            project(*piece.start),project(*piece.end)]
+        c.create_line(points,fill=ink if i<len(pieces)-3 else accent,
+                      width=2 if i<len(pieces)-3 else 3)
+    a,b = project(p.A/2,p.P)
+    c.create_line(x-10,y,x+51,y,dash=(3,3),fill='#7498b1')
+    c.create_line(x,y+12,x,y-42,fill='#7498b1',arrow='last')
+    c.create_text(x-6,y-16,anchor='e',text='+Z',fill=ink,font=('Segoe UI',8))
+    if not hasattr(p,'n') and p.B*scale>14:
+        left,top = project(-p.A/2,p.B/2)
+        c.create_line(left-9,top,left-9,2*y-top,fill=ink,arrow='both',arrowshape=(4,5,2))
+        c.create_text(left-16,y,text='B',fill=ink,font=('Segoe UI',8,'bold'))
+    c.create_oval(a-4,b-4,a+4,b+4,fill=accent,outline='white')
+    c.create_text(142,y-22,anchor='w',text=f'P{selected+1}   ·   {title.capitalize()}   '
+                  f'{number(round(p.P,3))} мм',fill=accent,font=('Segoe UI',9,'bold'))
+    caption = (f'Граней   {p.n}    ·    Rm   {number(round(p.Rm,3))} мм' if hasattr(p,'n')
+               else f'Сечение снаружи   {number(round(p.A,3))} × {number(round(p.B,3))} мм')
+    c.create_text(142,y+12,anchor='w',text=caption+'\nШов от середины стенки, «+» вверх',
+                  fill='#466178',font=('Segoe UI',9))
