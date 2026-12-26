@@ -14,36 +14,60 @@ from .duck_live import _state
 from .duck_probe import RUNS, WindowsCom, digest, guard_path, require
 from .duck_trial import write_report
 from .elbow_trial import measure as measure_round, paths
-from .section_elbow_trial import RectElbow, measure as measure_rect
+from .section_elbow_trial import measure as measure_rect
 
 
 SECTIONS = {'shaped.rect':231,'shaped.polygon':232,'shaped.flatoval':233}
 OLD_PARTS = (*LEGACY,*SECTIONS)
 OLD_KITS = {'transition.02':3,'elbow.01':3,'elbow.02':4}
+R22_KITS = {**OLD_KITS,'elbow.03':4,'tee.01':3}
+TRANSITIONS = {'transition.01':'I221','transition.03':'I223'}
+
+
+def _verify_part(key,row):
+    if key in TRANSITIONS:
+        from .transition_delivery import verify_rows
+        require(_hash(row['old_hash']) and row['old_hash']==row['copy_hash'] and row['links'],
+                'Идентичность перехода '+key)
+        element = application_catalog().get(key)
+        verify_rows([row['current']],element,[(row['expected'],True)],first_revision=2)
+        return
+    require(row['key']==row['old_key']==key and _hash(row['old_hash'])
+            and row['old_hash']==row['copy_hash'] and row['solid'] is True
+            and row['flat']==(key!='cone.01') and _near(row.get('before'),6.) and _near(row['after'],7.)
+            and row['created']==1 and row['edited']==row['reopened']==2,
+            f'Не подтверждена деталь {key}')
+
+
+def _verify_kit(key,row,n):
+    try:
+        require(isinstance(row.get('actual'),dict),'Нет размеров сборки '+key)
+        layout = application_catalog().get(key).prepare(row['actual'])
+        require(len(layout.members)==n,f'Не подтверждены размеры сборки {key}')
+    except KitError as exc:
+        raise ValueError(f'Неверные размеры сборки {key}') from exc
+    require(row['count']==row['unfolded']==n and row['links'] and row['unchanged']
+            and len(row['errors'])==len(layout.joints) and all(_near(e,0.) for e in row['errors']),
+            f'Не подтверждена сборка {key}')
+
+
+def _verify(report,parts,kits):
+    require(report['before']==report['after'] and report['before']['documents']==0
+            and report['before']['input'] and _hash(report['before']['libraries']),'Состояние КОМПАСа')
+    require(set(report['parts'])==set(parts) and set(report['kits'])==set(kits),
+            'Неполный состав регрессии')
+    for key,row in report['parts'].items():
+        _verify_part(key,row)
+    for key,n in kits.items():
+        _verify_kit(key,report['kits'][key],n)
 
 
 def verify(report):
-    require(report['before']==report['after'] and report['before']['documents']==0
-            and report['before']['input'] and _hash(report['before']['libraries']),'Состояние КОМПАСа')
-    require(set(report['parts'])==set(OLD_PARTS) and set(report['kits'])==set(OLD_KITS),
-            'Неполный состав регрессии')
-    for key,row in report['parts'].items():
-        require(row['key']==row['old_key']==key and _hash(row['old_hash'])
-                and row['old_hash']==row['copy_hash'] and row['solid'] is True
-                and row['flat']==(key!='cone.01') and _near(row.get('before'),6.) and _near(row['after'],7.)
-                and row['created']==1 and row['edited']==row['reopened']==2,
-                f'Не подтверждена деталь {key}')
-    registry = application_catalog()
-    for key,n in OLD_KITS.items():
-        row = report['kits'][key]
-        try:
-            require(isinstance(row.get('actual'),dict) and len(registry.get(key).prepare(row['actual']).members)==n,
-                    f'Не подтверждены размеры сборки {key}')
-        except KitError as exc:
-            raise ValueError(f'Неверные размеры сборки {key}') from exc
-        require(row['count']==row['unfolded']==n and row['links'] and row['unchanged']
-                and len(row['errors'])==n-1 and all(_near(e,0.) for e in row['errors']),
-                f'Не подтверждена сборка {key}')
+    _verify(report,OLD_PARTS,OLD_KITS)
+
+
+def verify_022(report):
+    _verify(report,(*OLD_PARTS,*TRANSITIONS),R22_KITS)
 
 
 def _prior(code,section):
@@ -64,6 +88,17 @@ def _assembly(app,folder,key):
         parent,row = _prior('D271','inner')
         previous = row['created']
         source = paths(parent/'inner'/'Отвод 271',1,'Отвод 271')
+    elif key=='tee.01':
+        from .tee_trial import measure as measure_tee,paths as tee_paths
+        parent,row = _prior('I251','installed_rtw')
+        previous = row['root']
+        tee = application_catalog().get(key)
+        source = tee_paths(parent/'installed',tee,tee.title)
+    elif key=='elbow.03':
+        parent,row = _prior('I273','installed_rtw')
+        previous = row['root']
+        title = application_catalog().get(key).title
+        source = paths(parent/'installed'/title,2,title)
     else:
         parent,previous = _prior('D272','root')
         source = paths(parent/'Отвод 272',2,'Отвод 272')
@@ -77,8 +112,11 @@ def _assembly(app,folder,key):
     elif key=='elbow.01':
         current = measure_round(app,files,{})
         links = ('occurrences','instances','operations')
+    elif key=='tee.01':
+        current = measure_tee(app,files,tee,dict(active='root'))
+        links = ('occurrences','instances','operations')
     else:
-        current = measure_rect(app,files,RectElbow(),dict(active='root'))
+        current = measure_rect(app,files,application_catalog().get(key),dict(active='root'))
         links = ('occurrences','instances','operations')
     n = len(files)-1
     if 'flat' in current:
@@ -97,44 +135,100 @@ def _assembly(app,folder,key):
                 unchanged=_hashes(files)==previous['hashes']==_hashes(source))
 
 
-def _run():
+def _part(app,folder,key):
+    source = None
+    if key in TRANSITIONS:
+        from razvertka import workflow
+        from razvertka.kompas_v24.session import connect
+        from .duck_forms import opened
+        from .duck_probe import launch
+        from .transition_delivery import measure
+        parent,old = _prior(TRANSITIONS[key],'installed_rtw')
+        previous = old['reopened']
+        source = parent/'installed'/'Патрубок.m3d'
+        folder.mkdir()
+        sample = folder/'old.m3d'
+        require(_copy(source,sample)==old['sha256'],'Изменён образец '+key)
+        with opened(app,sample,discard=True) as doc,connect(launch(app,doc)) as session:
+            current = measure(session,workflow.inspect(session))
+        require(digest(source)==old['sha256'],'Изменён оригинал '+key)
+        return dict(old_hash=old['sha256'],copy_hash=digest(sample),expected=previous['actual'],
+                    current=current,links=all(current[k]==previous[k] for k in ('instance','features','key')))
+    if key in SECTIONS:
+        parent,checksum = _prior('D'+str(SECTIONS[key]),'sha256')
+        source = guard_path(RUNS,parent/'Новое сечение.m3d')
+        require(digest(source)==checksum,'Изменён образец '+key)
+    return standalone(app,folder,key,source)
+
+
+def _series(folder,before,code):
+    """Resume only this run, validating completed rows before skipping CAD work."""
+    marker = guard_path(folder,folder/'session.json')
+    header = dict(code=code,before=before)
+    if marker.exists():
+        require(json.loads(marker.read_text('utf-8'))==header,'Изменился исходный сеанс')
+    else:
+        require(not any(folder.iterdir()),'Папка контрольного прогона занята')
+        with marker.open('x',encoding='utf-8') as stream:
+            json.dump(header,stream)
+    require(not (folder/'report.json').exists(),'Серия уже завершена')
+    return dict(before=before,parts={},kits={})
+
+
+def _run(code,resume):
     import pythoncom
+    import re
+    require(code in ('R018','R022'),'Неизвестная серия')
+    name = resume or code+'-'+uuid4().hex
+    require(re.fullmatch(code+'-[0-9a-f]{32}',name),'Укажите только имя папки незавершённой серии')
+    folder = guard_path(RUNS,RUNS/name)
+    if not resume:
+        folder.mkdir()
+    print(folder,flush=True)
+    kits,parts = (R22_KITS,(*TRANSITIONS,*OLD_PARTS)) if code=='R022' else (OLD_KITS,OLD_PARTS)
     pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)
     try:
         app = WindowsCom().attach()
-        folder = guard_path(RUNS,RUNS/('R018-'+uuid4().hex))
-        folder.mkdir()
-        print(folder,flush=True)
-        report = dict(before=_state(),parts={},kits={})
-        require(report['before']['documents']==0 and report['before']['input'],'Занятый сеанс')
-        for key in OLD_KITS:
-            report['kits'][key] = _assembly(app,folder/key,key)
-            require(_state()==report['before'],'Изменился сеанс после '+key)
-            write_report(folder/key,report['kits'][key])
-            print('READ',key,flush=True)
-        for key in OLD_PARTS:
-            source = None
-            if key in SECTIONS:
-                parent,checksum = _prior('D'+str(SECTIONS[key]),'sha256')
-                source = guard_path(RUNS,parent/'Новое сечение.m3d')
-                require(digest(source)==checksum,'Изменён образец '+key)
-            report['parts'][key] = standalone(app,folder/key,key,source)
-            require(_state()==report['before'],'Изменился сеанс после '+key)
-            write_report(folder/key,report['parts'][key])
-            print('READ',key,flush=True)
+        before = _state()
+        require(before['documents']==0 and before['input'],'Занятый сеанс')
+        report = _series(folder,before,code)
+        for key in (*kits,*parts):
+            directory = guard_path(folder,folder/key)
+            path = guard_path(folder,directory/'report.json')
+            saved = path.is_file()
+            if saved:
+                row = json.loads(path.read_text('utf-8'))
+            else:
+                target = directory if not directory.exists() else guard_path(folder,directory/uuid4().hex)
+                row = (_assembly if key in kits else _part)(app,target,key)
+                require(_state()==before,'Изменился сеанс после '+key)
+            if key in kits:
+                _verify_kit(key,row,kits[key])
+                report['kits'][key] = row
+            else:
+                _verify_part(key,row)
+                report['parts'][key] = row
+            if not saved:
+                write_report(directory,row)
+            print('REUSE' if saved else 'READ',key,flush=True)
         report['after'] = _state()
-        verify(report)
+        _verify(report,parts,kits)
         write_report(folder,report)
-        print('PASS 17',folder,flush=True)
+        print('PASS',len(parts)+len(kits),folder,flush=True)
     finally:
         pythoncom.CoUninitialize()
 
 
-def run():
+def run(code='R018',resume=None):
     import pythoncom
     with ThreadPoolExecutor(max_workers=1) as pool:
-        pool.submit(_run).result()
+        pool.submit(_run,code,resume).result()
 
 
 if __name__=='__main__':
-    run()
+    import argparse
+    cli = argparse.ArgumentParser()
+    cli.add_argument('--series',choices=('R018','R022'),default='R018')
+    cli.add_argument('--resume')
+    args = cli.parse_args()
+    run(args.series,args.resume)

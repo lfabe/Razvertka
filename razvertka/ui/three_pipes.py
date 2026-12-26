@@ -23,7 +23,7 @@ def joint_notice(before, titles, fields):
         for name, v in conflict.values.items():
             role, _, angle = name.partition('.')
             label = titles[role].replace('Патрубок ','№').split()[0]
-            values.append(f'{label} {angle} {_fmt(v)}'.replace('  ', ' '))
+            values.append(f'{label} {angle} {number(v)}'.replace('  ', ' '))
         lines.append(conflict.reason + ' ' + '   ·   '.join(values))
     if before.conflicts:
         old = [f'{k} = {number(before.root.inputs[k])}' for k in fields if k not in before.actual]

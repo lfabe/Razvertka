@@ -57,6 +57,7 @@ def check_runtime(dlls, modules):
         ("elements", "shaped section section_model straight_section section_reader section_form"),
         ("ui", "section three_pipes"),
         ("elements.tee_01", "adapter form geometry reader"),
+        ("elements.tee_02", "adapter form geometry leg model reader"),
         ("kompas_v24", "session assembly kit_backend kit_session kit_storage section"),
         ("composite", "commands create edit files inspect joints journal model records recovery repair round_members section_elbow"),
     ):

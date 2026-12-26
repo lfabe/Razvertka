@@ -18,13 +18,13 @@ SMALL = ((dict(INITIAL,A=90.,B=75.,D=50.,H=300.,R=18.,s=1.,L=2.),False),
          (dict(INITIAL,A=100.,B=80.,D=56.,H=215.,X=-4.,Y=2.,R=19.,F=138.,s=1.,L=2.5),False))
 
 
-def verify_rows(rows,element,cases):
+def verify_rows(rows,element,cases,*,first_revision=1):
     require(len(rows)==len(cases) and rows,'Нет данных о переходе')
     features = rows[0]['features']
     require(rows[0]['instance'] and features.keys()==element.role_types.keys()
             and len(set(features.values()))==len(features) and all(features.values()),
             'Связи переходного патрубка')
-    for i,(row,(expected,flat)) in enumerate(zip(rows,cases),1):
+    for i,(row,(expected,flat)) in enumerate(zip(rows,cases),first_revision):
         t = element.prepare(expected).geometry
         actual = row['actual']
         require(row['revision']==i and row['key']==element.key and row['solid'] is True
