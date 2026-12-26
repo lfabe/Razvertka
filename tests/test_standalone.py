@@ -41,6 +41,7 @@ class StandaloneTests(unittest.TestCase):
                        for name in ("adapter", "form", "geometry", "reader"))
         extra = {
             'elements.transition_02': 'adapter form geometry reader',
+            'elements.transition_01': 'adapter form geometry guides model reader',
             'elements.elbow_01': 'adapter form geometry reader',
             'elements.elbow_02': 'adapter form',
             'elements.elbow_03': 'adapter form',

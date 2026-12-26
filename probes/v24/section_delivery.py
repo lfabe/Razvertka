@@ -10,7 +10,7 @@ from .release import _observe, connected, data_dir, run_release, verify_package
 from .section_trial import _save, measure, verify_rows
 
 
-def verify_section(report, version, element, cases):
+def verify_section(report, version, element, cases, *, verify_rows=verify_rows):
     try:
         verify_package(report,version)
         data = report['installed_rtw']
@@ -36,7 +36,7 @@ def _invoke(lib, path, editing, driver):
     return entry
 
 
-def run_section(version, case, element, cases, driver):
+def run_section(version, case, element, cases, driver, *, measure=measure, verify_rows=verify_rows):
     def trial(app, folder, library, driver):
         check_session(app)
         folder.mkdir()
@@ -76,6 +76,6 @@ def run_section(version, case, element, cases, driver):
         return dict(status=[first['status'],second['status']],rows=rows,reopened=reopened,sha256=sha)
 
     def verify(report):
-        verify_section(report,version,element,cases)
+        verify_section(report,version,element,cases,verify_rows=verify_rows)
 
     return run_release(version,case,trial,verify,driver)
