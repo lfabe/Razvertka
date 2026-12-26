@@ -15,13 +15,13 @@ def unresolved(journal, failure):
                     f'Резерв {journal.backup}' if journal.backup else 'Создание без резерва.'), journal.backup)
 
 
-def readback(backend, journal, root, children, element=None):
+def readback(backend, journal, root, children, element=None, *, repair=None):
     match(root, children)
     origin = journal.snapshot['origin']
     journal.verify_edit()
     backend.resume(journal.files, origin, root, children)
     try:
-        result = _read(backend, element, origin, journal.files[origin], journal=journal)
+        result = _read(backend, element, origin, journal.files[origin], journal=journal, repair=repair)
         require(result.root == root and result.children == children,
                 'После открытия изменились записи комплекта.', 'UNVERIFIED_LINK')
         return result
@@ -33,13 +33,13 @@ def rollback(backend, journal: Journal) -> Outcome:
     """Called under the same lock. Only the owner releases input and finishes the journal."""
     try:
         snapshot = journal.snapshot
-        snapshot.pop('proposal', None)
+        repair = snapshot.pop('proposal', {}).get('repair')
         root = load(snapshot['root'])
         children = {r: load(v) for r, v in snapshot['children'].items()}
         match(root, children)
         backend.discard(journal.files)
         journal.restore_files()
-        restored = readback(backend, journal, root, children)
+        restored = readback(backend, journal, root, children, repair=repair)
         require(restored.serializable() == snapshot,
                 'Файлы восстановлены, но исходная модель не подтверждена.', 'RECOVERY_REQUIRED')
         journal.verify_edit()
@@ -57,9 +57,14 @@ def _original(journal):
     root = load(data['root'])
     children = {r: load(v) for r, v in data['children'].items()}
     match(root, children)
+    view = root
+    change = data.get('proposal', {}).get('repair')
+    if change:
+        from .repair import project
+        view = project(root, change)
     require(root.instance == data['instance'] and root.revision == data['revision']
             and data['files'] == {r: str(p) for r, p in files.items()}
-            and {link.role: link.file for link in root.links} ==
+            and {link.role: link.file for link in view.links} ==
                 {r: p.name for r, p in files.items() if r != 'root'}
             and all(c.root_file == files['root'].name for c in children.values())
             and {r: v['sha256'] for r, v in data['states'].items()} == journal.original_hashes,
@@ -72,6 +77,17 @@ def _check_member(journal, root, children, role, value):
 
     data = journal.snapshot
     path = journal.files[role]
+    change = data.get('proposal', {}).get('repair')
+    if change:
+        from dataclasses import replace
+        from .repair import project
+        old = root if role == 'root' else children[role]
+        expected = replace(project(old, change), revision=old.revision+1)
+        saved = role in journal.saved_hashes and journal.phase != 'restored'
+        require(value == (expected if saved else old)
+                or (journal.phase == 'restoring' and value == old),
+                f'Не подтверждена запись при восстановлении связи {path}.', 'UNVERIFIED_LINK')
+        return
     if role == 'root':
         known = isinstance(value, Root) and value.instance == data['instance']
         if known and root:
@@ -145,6 +161,13 @@ def _completed(backend, journal, check, confirm):
         warnings = backend.verify_joints(layout)
         if journal.mode == 'edit':
             warnings += _foreign(data['foreign'], after)
+            if data.get('proposal', {}).get('repair'):
+                current = after.serializable()
+                require(current['measurements'] == data['measurements']
+                        and current['placements'] == data['placements']
+                        and all(s['fingerprint'] == data['states'][r]['fingerprint']
+                                for r, s in current['states'].items()),
+                        'После восстановления связи изменилась геометрия.', 'UNVERIFIED_MEMBER')
     except Exception as failure:
         backend.confirm(origin, files[origin])
         journal.check_restart()
@@ -153,6 +176,8 @@ def _completed(backend, journal, check, confirm):
             return rollback(backend, journal)
         raise
     backend.confirm(origin, files[origin])
+    if data.get('proposal', {}).get('repair'):
+        return Outcome('LINK_REPAIRED', after.root.revision, warnings, journal.backup)
     return Outcome('UPDATED' if journal.backup else 'CREATED', after.root.revision,
                    warnings, journal.backup)
 

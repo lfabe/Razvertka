@@ -74,7 +74,7 @@ class FakeBackend:
                       {k: str(uuid4()) for k in element.role_types},
                       element=member.key, algorithm=element.algorithm)
 
-    def write(self, role, value):
+    def write(self, role, value, *, repairing=False):
         self.event('write:'+role)
         assert role == self.active_role
         self.records[role] = value

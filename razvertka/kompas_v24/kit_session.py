@@ -83,6 +83,7 @@ class KitSession:
         self._handles = {}
         self._records = {}
         self._sources = {}
+        self._verified_file = None
         self.pending_placement = None
         self._closed_paths = {}
         self._active = _ENTRY
@@ -173,9 +174,17 @@ class KitSession:
                     _require(all(c.root_file.casefold() == handle.expected_path.name.casefold()
                                  for c in children), "UNVERIFIED_LINK")
                 elif role in records:
-                    _require(links[role].file.casefold() == handle.expected_path.name.casefold(),
+                    _require(self.member_path(root, role, handle.expected_path.parent) == handle.expected_path,
                              "UNVERIFIED_LINK")
         return value
+
+    def member_path(self, root, role, folder):
+        link = next((l for l in root.links if l.role == role), None)
+        _require(link is not None, "UNVERIFIED_LINK")
+        if self._verified_file and self._verified_file[:2] == (root, role):
+            _require(inspect_path(folder/link.file, missing=True) is None, "UNVERIFIED_LINK")
+            return self._verified_file[2]
+        return folder/link.file
 
     def _register(self, role, doc, path, *, active, fresh=False):
         self._host_check()
@@ -261,7 +270,7 @@ class KitSession:
         else:
             root = self._records.get('root')
             _require(root is not None, "UNVERIFIED_LINK")
-            name = next((link.file for link in root.links if link.role == role), None)
+            name = self.member_path(root, role, self._folder).name
         _require(name and path == self._folder/name, "UNVERIFIED_LINK")
         inspect_path(path)
         doc = self._app.Documents.Open(str(path), True, False)

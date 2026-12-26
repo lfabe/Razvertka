@@ -96,14 +96,46 @@ class _Assembly:
             part.Fixed = True
 
 
-def inspect_assembly(h: Handle, root: Root) -> dict:
+def inspect_assembly(h: Handle, root: Root, *, stored=None) -> dict:
     """Return actual poses, including displacements a later edit may correct."""
     view = _Assembly(h)
-    _require(h.expected_path and read_envelope(h.document) == root, 'Изменилась запись сборки.')
+    stored = root if stored is None else stored
+    _require(h.expected_path and read_envelope(h.document) == stored, 'Изменилась запись сборки.')
     actual = view.read(root, h.expected_path)
-    _require(read_envelope(h.document) == root, 'Запись изменилась при чтении сборки.')
+    _require(read_envelope(h.document) == stored, 'Запись изменилась при чтении сборки.')
     h.assert_current()
     return actual
+
+
+def check_original(h, root, role, file):
+    """A new relative name is admissible only if CAD already links the exact original."""
+    view = _Assembly(h)
+    link = next(l for l in root.links if l.role == role)
+    _require(h.expected_path.parent == file.parent and read_envelope(h.document) == root
+             and inspect_path(file.parent/link.file, missing=True) is None,
+             'Не подтверждён путь исходной детали.', role)
+    inspect_path(file)
+    view.find(replace(link, file=file.name), file)
+    h.assert_current()
+
+
+def selected_part(h, link):
+    from .tree import _items
+    view = _Assembly(h)
+    selected = _items(view.native.SelectionManager.SelectedObjects)
+    _require(len(selected) == 1, 'Выделите одно вхождение в дереве сборки.', link.role)
+    try:
+        part = view.api.query(selected[0], 'IPart7')
+        key = view.ids.GetObjectId(part, view.top)
+    except Exception as exc:
+        raise KitError('UNVERIFIED_LINK', 'Выберите вхождение звена.', link.role) from exc
+    path = h.expected_path.parent/link.file
+    found = view.find(replace(link, occurrence=key), path)
+    parts = view.top.Parts
+    _require(found.Reference == part.Reference and
+             sum(Path(parts.Part(i).FileName) == path for i in range(parts.Count)) == 1,
+             'Неоднозначное вхождение звена.', link.role)
+    return key
 
 
 def _positions(layout, actual):

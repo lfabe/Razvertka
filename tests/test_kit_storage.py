@@ -96,6 +96,20 @@ class StorageTests(unittest.TestCase):
         with self.assertRaises(RecordError):
             storage.read_record(self.doc)
 
+    def test_only_explicit_repair_can_change_id_without_geometry_revision(self):
+        record = self.child.record
+        child = replace(self.child, revision=2, record=replace(
+            record, features=dict(record.features, profile='new')))
+        link, *rest = self.root.links
+        root = replace(self.root, revision=2, links=(replace(link, file='renamed.m3d'), *rest))
+        for doc, old, new in ((self.doc, self.child, child), (self.assembly, self.root, root)):
+            write_envelope(doc, old)
+            with self.assertRaises(storage.StorageError):
+                write_envelope(doc, new)
+            write_envelope(doc, new, repairing=True)
+            self.assertEqual(read_envelope(doc), new)
+            write_envelope(doc, replace(new, revision=3))
+
     def test_standalone_is_never_migrated_or_used_as_an_envelope(self):
         self.doc.raw = encode(self.child.record)
         self.assertIsNone(read_envelope(self.doc))

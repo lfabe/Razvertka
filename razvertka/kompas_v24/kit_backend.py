@@ -9,9 +9,10 @@ from razvertka.composite.files import check_files, inspect_path, require
 from razvertka.composite.inspect import DocumentState
 from razvertka.composite.journal import journal_path
 from razvertka.composite.records import Child, Root, load, match
-from . import assembly, tree
+from razvertka.composite.model import KitError
+from . import assembly, storage, tree
 from .kit_session import Handle, KitSession
-from .kit_storage import build_member, capture_member, read_envelope, write_envelope
+from .kit_storage import build_member, capture_member, read_envelope, selected_operation, write_envelope
 
 
 def _sketch_trace(api, roles):
@@ -121,20 +122,54 @@ class KitBackend:
         require(value == kit._records[role], 'Изменилась запись комплекта.', 'STALE_SNAPSHOT')
         return value
 
-    def placements(self, root):
-        return assembly.inspect_assembly(self.session.activate('root'), root)
+    def broken_ids(self, role, value):
+        h = self.session.activate(role)
+        top, ids = storage._model_context(h.document)
+        keys = ({l.role:l.occurrence for l in value.links} if role == 'root'
+                else value.record.features)
+        missing = []
+        for name, key in keys.items():
+            try:
+                raw = ids.FindObjectById(key, top)
+            except WindowsCom().pc.com_error:
+                raw = None
+            if raw is None or ids.GetObjectId(raw, top) != key:
+                missing.append(name)
+        h.assert_current()
+        return missing
 
-    def read_state(self, role, digest):
+    def selected(self, missing):
+        kit = self.session
+        try:
+            if missing.kind == 'operation':
+                h = kit.activate(missing.role)
+                return selected_operation(h, kit._records[missing.role], missing.feature)
+            link = next(l for l in missing.root.links if l.role == missing.role)
+            return assembly.selected_part(kit.activate('root'), link)
+        except KitError:
+            raise
+        except Exception as exc:
+            raise KitError('UNVERIFIED_LINK', f'Не подтверждён выбор. {exc}', missing.role) from exc
+
+    def check_file(self, root, role, path):
+        kit = self.session
+        assembly.check_original(kit.activate('root'), root, role, path)
+        kit._verified_file = (root, role, path)
+
+    def placements(self, root):
+        return assembly.inspect_assembly(self.session.activate('root'), root, stored=self.session._records['root'])
+
+    def read_state(self, role, digest, projected=None):
         kit = self.session
         h = kit.activate(role)
         doc = h.document
         api = WindowsCom()
         if role == 'root':
-            objects = _assembly_operations(api, doc, kit._records[role])
+            objects = _assembly_operations(api, doc, projected or kit._records[role])
             foreign, refs = _dependencies(api, objects)
             measured, fingerprint, unfolded = None, (), False
         else:
-            snap = capture_member(h, kit.source(role, h.expected_path))
+            snap = capture_member(h, kit.source(role, h.expected_path), projected=projected)
             t = snap.tree
             measured, unfolded = snap.measurement, t.unfolded
             foreign, dependencies = _dependencies(api, [f.obj for f in t.foreign])
@@ -160,10 +195,10 @@ class KitBackend:
     def build(self, member):
         return build_member(self.session.activate(member.role), member, None)
 
-    def write(self, role, value):
+    def write(self, role, value, *, repairing=False):
         h = self.session.activate(role)
         with h.borrow_input():
-            write_envelope(h.document, value)
+            write_envelope(h.document, value, repairing=repairing)
 
     def save(self, role: str, path: Path):
         h = self.session.activate(role)

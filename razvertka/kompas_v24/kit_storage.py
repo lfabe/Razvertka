@@ -45,7 +45,7 @@ def _initial(value):
              "Первичная запись комплекта должна иметь ревизию 1.")
 
 
-def _transition(old, new, *, consecutive):
+def _transition(old, new, *, consecutive, repairing=False):
     steps = new.revision - old.revision
     _require(type(old) is type(new) and steps > 0 and (not consecutive or steps == 1),
              "Неверная общая ревизия комплекта.")
@@ -55,7 +55,10 @@ def _transition(old, new, *, consecutive):
                  and old.root_file.casefold() == new.root_file.casefold()
                  and (a.instance, a.element, a.algorithm) == (b.instance, b.element, b.algorithm),
                  "Изменилась принадлежность звена.")
-        _require(a == b or 0 < b.revision - a.revision <= steps,
+        link_only = (replace(a, features=b.features) == b and
+                     sum(a.features[k] != v for k,v in b.features.items()) <= steps)
+        _require(a == b or (link_only and (repairing or not consecutive))
+                 or (not repairing and 0 < b.revision - a.revision <= steps),
                  "Неверная локальная ревизия звена.")
     else:
         _require((old.instance, old.key, old.algorithm) == (new.instance, new.key, new.algorithm),
@@ -64,9 +67,15 @@ def _transition(old, new, *, consecutive):
         for link in new.links:
             previous = links.get(link.role)
             _require(previous is not None and previous.instance == link.instance
-                     and previous.key == link.key and previous.file.casefold() == link.file.casefold()
+                     and previous.key == link.key and (not consecutive or repairing
+                         or previous.file.casefold() == link.file.casefold())
                      and 0 <= link.revision - previous.revision <= steps,
                      f"Изменилось звено сборки или его ревизия: {link.role}")
+        if repairing:
+            _require(old.inputs == new.inputs and all(
+                replace(links[l.role], occurrence=l.occurrence, file=l.file) == l for l in new.links)
+                and sum((links[l.role].file != l.file) + (links[l.role].occurrence != l.occurrence)
+                        for l in new.links) <= 1, "Допустима правка только одной связи.")
 
 
 def _current(doc, top, store):
@@ -100,7 +109,7 @@ def read_envelope(doc) -> Root | Child | None:
     return _current(doc, top, store)[0]
 
 
-def write_envelope(doc, value: Root | Child) -> None:
+def write_envelope(doc, value: Root | Child, *, repairing=False) -> None:
     """Write only the outer envelope, including for the very first save."""
     _require(not doc.ReadOnly, "Документ доступен только для чтения.")
     _check_kind(doc, value)
@@ -111,7 +120,7 @@ def write_envelope(doc, value: Root | Child) -> None:
         _initial(value)
     else:
         _require(old is not None, "Нельзя заменить запись одиночной детали.")
-        _transition(old, value, consecutive=True)
+        _transition(old, value, consecutive=True, repairing=repairing)
     if isinstance(value, Child):
         storage.resolve_roles(doc, value.record)
     if store is None:
@@ -147,9 +156,28 @@ def _measure_member(h, stored, record, element):
     return replace(result, envelope=stored)
 
 
-def capture_member(h: Handle, child: Child) -> update.Snapshot:
+def selected_operation(h, child, role):
+    _source(h, child)
+    api = update.WindowsCom()
+    native = api.query(h.document, 'IKompasDocument3D')
+    selected = tree._items(native.SelectionManager.SelectedObjects)
+    _require(len(selected) == 1, 'Выделите одну операцию в дереве детали.')
+    obj = api.query(selected[0], 'IModelObject')
+    types = application_catalog().get(child.record.element).role_types
+    _require(obj.Part.Reference == native.TopPart.Reference and obj.ModelObjectType == types[role],
+             'Не подходит тип или владелец операции.')
+    top, ids = storage._context(h.document)
+    key = ids.GetObjectId(obj, top)
+    _require(key and key not in child.record.features.values()
+             and api.query(ids.FindObjectById(key, top), 'IModelObject').Reference == obj.Reference,
+             'Операция уже занята или не подтверждена.')
+    _source(h, child)
+    return key
+
+
+def capture_member(h: Handle, child: Child, *, projected=None) -> update.Snapshot:
     _require(isinstance(child, Child), "Ожидалась запись звена.")
-    record = child.record
+    record = (projected or child).record
     element = application_catalog().get(record.element)
     return _measure_member(h, child, record, element)
 

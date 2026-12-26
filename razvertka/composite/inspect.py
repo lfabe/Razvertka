@@ -91,7 +91,7 @@ class KitSnapshot:
                     else abs(v-self.root.inputs[k]) > .001)}
 
 
-def _read(backend, element, origin, path, *, journal=None):
+def _read(backend, element, origin, path, *, journal=None, repair=None):
     folder = path.parent
     if journal is None:
         require(pending(folder) is None, f'Есть незавершённая операция в {folder}.', 'RECOVERY_REQUIRED')
@@ -115,9 +115,16 @@ def _read(backend, element, origin, path, *, journal=None):
             (root.key, root.algorithm) == (element.key, element.algorithm)),
             'Не подтверждён тип сборки.', 'UNVERIFIED_LINK')
     dump(root)
-    files = {'root': root_path, **{l.role: folder/l.file for l in root.links}}
+    # Validate a proposed binding without altering the persisted envelopes in the snapshot.
+    view = root
+    if repair:
+        from .repair import project, verify_break
+        view = project(root, repair)
+    files = {'root': root_path, **{l.role: folder/l.file for l in view.links}}
     require(journal is None or files == journal.files, 'Подмена состава комплекта.', 'UNVERIFIED_LINK')
     check_files(files)
+    if repair and repair['kind'] == 'file':
+        backend.check_file(root, repair['role'], files[repair['role']])
     require(files.get(origin) == path, 'Исходная вкладка не принадлежит комплекту.', 'UNVERIFIED_LINK')
     hashes = {r: _stamp(p)['sha256'] for r, p in files.items()}
     children = {l.role: backend.envelope(l.role, files[l.role]) for l in root.links}
@@ -125,9 +132,11 @@ def _read(backend, element, origin, path, *, journal=None):
     require(all(c.root_file.casefold() == root_path.name.casefold() for c in children.values())
             and (origin == 'root' or first == children[origin]),
             'Подмена файла комплекта.', 'UNVERIFIED_LINK')
-    placements = backend.placements(root)
+    if repair:
+        verify_break(backend, root, children, folder, repair)
+    placements = backend.placements(view)
     require(placements.keys() == children.keys(), 'Неполный состав сборки.', 'UNVERIFIED_LINK')
-    for link in root.links:
+    for link in view.links:
         r = link.role
         o = placements[r]
         require(o.fixed and Path(o.file) == files[r] and
@@ -136,7 +145,11 @@ def _read(backend, element, origin, path, *, journal=None):
 
     measurements, states, foreign = {}, {}, {}
     for r in files:
-        m, state, foreign[r] = backend.read_state(r, hashes[r])
+        if repair and (r == 'root' or r == repair['role']):
+            projected = view if r == 'root' else project(children[r], repair)
+            m, state, foreign[r] = backend.read_state(r, hashes[r], projected)
+        else:
+            m, state, foreign[r] = backend.read_state(r, hashes[r])
         require(not state.changed and not state.read_only and not state.unfolded,
                 f'Сверните и сохраните документ {files[r].name}.', 'UNSAVED')
         states[r] = state

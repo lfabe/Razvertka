@@ -46,8 +46,11 @@ def _foreign(original, after):
     return tuple(warnings)
 
 
-def _save(backend, journal, role, value):
-    backend.write(role, value)
+def _save(backend, journal, role, value, *, repairing=False):
+    if repairing:
+        backend.write(role, value, repairing=True)
+    else:
+        backend.write(role, value)
     journal.intent(role)
     backend.save_edit(role, journal.files[role], value)
     journal.saved(role)
@@ -95,18 +98,27 @@ def edit(backend, before: KitSnapshot, inputs: dict) -> Outcome:
     affected = _affected(before, layout)
     require(before.origin == 'root' or affected <= {before.origin},
             'Сначала согласуйте соседние звенья в сборке.', 'SYNC_REQUIRED')
+    def recheck():
+        assert_fresh(before, capture(backend, before._element))
+        return (affected or before.conflicts or before.changes or before.moved(layout)
+                or not _same(before.root.inputs, layout.inputs))
+
+    return commit_change(backend, before, lambda j: _apply(backend, before, layout, affected, j),
+                         recheck=recheck, proposal=dict(inputs=dict(layout.inputs), rebuilt=sorted(affected)))
+
+
+def commit_change(backend, before, apply, *, recheck, proposal) -> Outcome:
+    """Both geometrical and link-only changes retire, back up and recover the same files."""
     folder = before.files['root'].parent
     journal = result = None
 
     def finish():
-        if journal and result.code in ('UPDATED', 'RECOVERED'):
+        if journal and result.code in ('UPDATED', 'LINK_REPAIRED', 'RECOVERED'):
             journal.finish()
 
     try:
         with backend.exclusive(folder, on_success=finish):
-            assert_fresh(before, capture(backend, before._element))
-            if (not affected and not before.conflicts and not before.changes
-                    and not before.moved(layout) and _same(before.root.inputs, layout.inputs)):
+            if not recheck():
                 return Outcome('UNCHANGED', before.root.revision, (), None)
             files = dict(before.files)
             hashes = {r: state.sha256 for r, state in before.states.items()}
@@ -115,7 +127,7 @@ def edit(backend, before: KitSnapshot, inputs: dict) -> Outcome:
                 for path in files.values():
                     writable(path, exclusive=True)
                 snapshot = before.serializable()
-                snapshot['proposal'] = dict(inputs=dict(layout.inputs), rebuilt=sorted(affected))
+                snapshot['proposal'] = proposal
                 journal = Journal.begin(files, 'edit', snapshot, backup=before.backup,
                                         expected_hashes=hashes)
             except Exception:
@@ -124,7 +136,7 @@ def edit(backend, before: KitSnapshot, inputs: dict) -> Outcome:
                 backend.resume(files, before.origin, before.root, dict(before.children))
                 raise
             try:
-                result = _apply(backend, before, layout, affected, journal)
+                result = apply(journal)
             except Exception as failure:
                 recovered = rollback(backend, journal)
                 result = replace(recovered, warnings=(str(failure), *recovered.warnings))
