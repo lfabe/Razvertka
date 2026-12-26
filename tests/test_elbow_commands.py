@@ -67,6 +67,26 @@ class ElbowCommands(unittest.TestCase):
             self.assertIn(str(path), self.ask.call_args.args[1])
             self.assertIn(str(path), self.report.call_args.args[1])
 
+    def test_typing_two_digits_keeps_hidden_sectors_by_role(self):
+        from razvertka.elements.elbow_01.form import ElbowControls
+        def rebuild(values):
+            controls.variables = {k: NS(get=lambda v=v: v) for k,v in values.items()}
+        controls = ElbowControls.__new__(ElbowControls)
+        controls.count = 2
+        controls.saved_angles = {}
+        controls.changed = Mock()
+        controls.rebuild = rebuild
+        controls.fields = {'m':Mock()}
+        rebuild(dict(B1='12', B2='35', B3='143,5', B4='55'))
+        for text in ('', '1', '12'):
+            controls.fields['m'].get.return_value = text
+            controls.resize()
+        result = {k:v.get() for k,v in controls.variables.items()}
+        self.assertEqual(result['B3'], '143,5')
+        self.assertEqual(result['B4'], '90')
+        self.assertEqual(result['B14'], '55')
+        self.assertEqual(result['B2'], '35')
+
     def test_cancel_or_unsupported_mode(self):
         for response in (None, (self.element.key, nominal(), True),
                          (self.element.key, nominal(), False, ('DXF',))):

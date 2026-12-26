@@ -13,10 +13,12 @@ _LABELS = dict(D='Диаметр', s='Толщина стенки', L='Нахл�
                A='Угол поворота, °', L1='Прямой вход', L2='Прямой выход', m='Средних секторов')
 
 
-def resize_seams(values, count):
-    """Keep the outlet angle attached to the outlet when indices change."""
-    previous = {r: values[k] for r, k in seams(len(values)-2).items()}
-    return {k: previous.get(r, '90') for r, k in seams(count).items()}
+def resize_seams(values, count, saved=None):
+    """Keep raw text by role, including sectors hidden while typing a count."""
+    if saved is None:
+        saved = {}
+    saved.update({r: values[k] for r,k in seams(len(values)-2).items()})
+    return {k: saved.get(r, '90') for r,k in seams(count).items()}
 
 
 def _notice(before, labels):
@@ -150,6 +152,7 @@ class ElbowControls:
         self.seam.grid(row=11, column=2, sticky='ew', ipady=3, pady=(7, 1))
         self.seam.bind('<FocusIn>', lambda e: e.widget.selection_range(0, 'end'))
         self.count = page.count
+        self.saved_angles = {}
         self.variables = {}
         self.active = page.origin if page.origin != 'root' else 'inlet'
         self.rebuild({k: number(page.inputs[k]) for k in seams(self.count).values()})
@@ -182,7 +185,7 @@ class ElbowControls:
             self.changed()
             return
         if count != self.count:
-            values = resize_seams({k: v.get() for k,v in self.variables.items()}, count)
+            values = resize_seams({k: v.get() for k,v in self.variables.items()}, count, self.saved_angles)
             self.count = count
             self.rebuild(values)
         self.changed()

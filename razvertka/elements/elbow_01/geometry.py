@@ -11,6 +11,10 @@ DIMENSIONS = ('D', 's', 'L', 'R', 'A', 'L1', 'L2')
 MAX_SECTORS = 99
 
 
+class RadiusError(KitError):
+    """Valid individual members need more clearance around the axis of the turn."""
+
+
 def sector_count(value):
     try:
         number = _number(value, 'm')
@@ -50,7 +54,7 @@ def _inputs(inputs):
     if min(v['L1'], v['L2']) < 0:
         raise KitError('INVALID_INPUT', 'Прямые участки L1 и L2 не могут быть отрицательными.')
     if v['R'] <= v['D']/2 + (v['s'] if inputs['basis'] == 'inner' else 0.):
-        raise KitError('INVALID_INPUT', 'Радиус R должен быть больше наружного радиуса трубы.')
+        raise RadiusError('INVALID_INPUT', 'Радиус R должен быть больше наружного радиуса трубы.')
     return dict(v, m=m, basis=inputs['basis'])
 
 
@@ -66,7 +70,7 @@ def _advance(point, axis, length):
     return tuple(c + length*d for c, d in zip(point, axis))
 
 
-def _clearance(part, radius):
+def _clearance(part, radius, role, title):
     # L1 or L2 can leave a straight rim even if its lip crosses the centre
     # of a 180 degree turn. Check the actual extrema, including both ramps.
     for arc in part.profile():
@@ -74,7 +78,9 @@ def _clearance(part, radius):
         if (180-arc['start_deg']) % 360 <= arc['sweep_deg']:
             left = min(left, arc['center'][0]-arc['radius'])
         if radius+left <= .001:
-            raise ValueError('Нахлёст доходит до центра изгиба. Увеличьте R или поверните шов.')
+            raise RadiusError('INVALID_INPUT',
+                              f'{title.capitalize()}. Нахлёст доходит до центра изгиба. '
+                              'Увеличьте R или поверните шов.', role)
 
 
 def solve(inputs: dict) -> Layout:
@@ -111,7 +117,7 @@ def solve(inputs: dict) -> Layout:
             fields = dict(common, A1=a, A2=a, A3=0., H=2*rise, B=b)
         try:
             part = adapter.prepare(fields).geometry
-            _clearance(part, radius)
+            _clearance(part, radius, role, labels[role])
         except (ValueError, ArithmeticError) as exc:
             raise KitError('INVALID_INPUT', f'{labels[role].capitalize()}. {exc}', role) from exc
         if adapter is end:

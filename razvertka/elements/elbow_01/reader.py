@@ -5,7 +5,7 @@ from razvertka.composite.inspect import Conflict, DimensionConflict
 from razvertka.composite.model import KitError
 from razvertka.composite.round_members import check_forward, outer, read_common, slope
 from ..cylinder_01.reader import TOL
-from .geometry import MAX_SECTORS, roles, seams, solve
+from .geometry import MAX_SECTORS, RadiusError, roles, seams, solve
 
 
 def recover(measured: dict, basis: str) -> dict:
@@ -44,5 +44,10 @@ def recover(measured: dict, basis: str) -> dict:
                     actual[key] = max(0., length)
     if conflicts:
         raise DimensionConflict(actual, conflicts)
-    check_forward(solve(actual), measured)
+    try:
+        layout = solve(actual)
+    except RadiusError as exc:
+        del actual['R']
+        raise DimensionConflict(actual, {'R': Conflict(str(exc), radii)}) from exc
+    check_forward(layout, measured)
     return actual

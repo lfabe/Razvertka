@@ -108,6 +108,32 @@ class ElbowKit(unittest.TestCase):
         self.assertEqual(edit(b, snap, {'B5':355.}).code, 'UPDATED')
         self.assertEqual(capture(b, self.element).actual['B5'], 355.)
 
+    def test_inferred_radius_inside_lap_can_be_corrected_from_root(self):
+        b = FakeBackend()
+        create(b, self.element, nominal(1, A=180., B1=180.), self.parent, 'Крутой отвод')
+        b.change('sector01', H=402.)
+        b.saves.clear()
+        snap = capture(b, self.element)
+        self.assertEqual(set(snap.conflicts), {'R'})
+        self.assertAlmostEqual(snap.conflicts['R'].values['sector01'], 101.)
+        page = self.element.form(snap)
+        self.assertIsNone(page.inputs['R'])
+        self.assertAlmostEqual(page.inputs['L1'], 299.)
+        self.assertIn('нахлёст', page.notice.lower())
+        with self.assertRaises(ValueError):
+            page.evaluate(dict(page.inputs, R=101.))
+        b.active_role = 'inlet'
+        with self.assertRaises(KitError) as failure:
+            validate_change(capture(b, self.element), {'B1': 90.})
+        self.assertEqual(failure.exception.code, 'SYNC_REQUIRED')
+        self.assertFalse(b.saves)
+        b.active_role = 'root'
+        answer, _, _ = page.evaluate(dict(page.inputs, R=260.))
+        self.assertEqual(edit(b, snap, answer).code, 'UPDATED')
+        updated = capture(b, self.element)
+        self.assertFalse(updated.conflicts)
+        self.assertAlmostEqual(updated.actual['R'], 260.)
+
     def test_partial_save_and_restart(self):
         for event in ('close:sector02','close:root'):
             snap = self.build(3, event.split(':')[1])
