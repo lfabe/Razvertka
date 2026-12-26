@@ -37,6 +37,8 @@ class ForkJoint(TestCase):
         old = {m.role:dimensions(m) for m in t.members}
         old['left'].shift = 2.25
         old['right'].shift = -1.2
+        for value in old.values():
+            value.stock += value.shift
         layout = e.plan_change(turned(),old)
         poses = {m.role:Obj(pose=m.pose) for m in layout.members}
         params = check_positions(layout,poses)

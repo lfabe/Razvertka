@@ -71,6 +71,35 @@ class ForkReadback(TestCase):
                 with self.assertRaises(ValueError):
                     read_planes(lower,sketch(high),shell,p.seam)
 
+    def test_both_real_stock_allowances_checked_before_edit(self):
+        before = replace(capture(symmetric()),origin='root')
+        request = dict(symmetric(),L=62.3)
+        self.assertEqual(validate_change(before,request).inputs['L'],62.3)
+        m = before.measurements['right']
+        m.stock += 4.
+        with self.assertRaises(KitError) as ctx:
+            validate_change(before,request)
+        self.assertEqual(ctx.exception.code,'INVALID_INPUT')
+        self.assertEqual(ctx.exception.role,'right')
+        self.assertEqual(validate_change(before,dict(request,L=6.)).inputs['L'],6.)
+        for key,bad in (('stock',None),('stock',float('nan')),('shift',float('inf'))):
+            previous = getattr(m,key)
+            setattr(m,key,bad)
+            with self.subTest(key=key),self.assertRaises(KitError):
+                validate_change(before,symmetric())
+            setattr(m,key,previous)
+
+    def test_manually_lowered_right_cut_changes_seam_limit(self):
+        before = replace(capture(symmetric()),origin='root')
+        request = dict(symmetric(),B1=205.,B2=265.67)
+        self.assertEqual(validate_change(before,request).inputs['B2'],265.67)
+        m = before.measurements['right']
+        m.d += 4.*(m.D-m.d)/m.H
+        m.H -= 4.
+        with self.assertRaisesRegex(KitError,'265.65'):
+            validate_change(before,request)
+        self.assertEqual(validate_change(before,dict(request,B2=245.)).inputs['B2'],245.)
+
     def test_active_leg_can_turn_in_its_own_frame_without_moving_neighbour(self):
         before = capture(symmetric())
         expected = Tee4().prepare(dict(symmetric(),B1=205.))

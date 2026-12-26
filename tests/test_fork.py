@@ -10,7 +10,8 @@ from .fork_cases import symmetric,turned
 
 
 def dimensions(member):
-    return SimpleNamespace(**member.inputs, changes={}, unfolded=False, complete=True, shift=0.)
+    return SimpleNamespace(**member.inputs, changes={}, unfolded=False, complete=True, shift=0.,
+                           stock=section(member).stock)
 
 
 def section(member):

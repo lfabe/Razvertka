@@ -115,10 +115,18 @@ class Tee4(RoundKit):
         layout = self.prepare(inputs)
         result = []
         for m in layout.members:
-            shift = measurements[m.role].shift
-            if not math.isfinite(shift) or shift+max(2.,layout.inputs['s'])<=.001:
-                raise KitError('INVALID_INPUT','Недостаточен запас у среза.',m.role)
-            pose = replace(m.pose,origin=m.pose.point((0.,0.,-shift)))
+            old = measurements[m.role]
+            try:
+                # Use the same lower and upper allowances as cone_03.model.build.
+                # Check both sheets before the first one can be saved.
+                original = replace(measured_piece(old),shift=old.shift)
+                if type(old.stock) not in (float,int) or not math.isfinite(old.stock):
+                    raise ValueError('Не определена длина обечайки.')
+                target = Leg().prepare(dict(m.inputs)).geometry
+                replace(target,shift=old.shift,extra=old.stock-original.stock)
+            except (ValueError,ArithmeticError) as exc:
+                raise KitError('INVALID_INPUT',f'{TITLES[m.role]}. {exc}',m.role) from exc
+            pose = replace(m.pose,origin=m.pose.point((0.,0.,-old.shift)))
             result.append(replace(m,pose=pose))
         return replace(layout,members=tuple(result))
 
