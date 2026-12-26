@@ -532,6 +532,10 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
         parts = {k:view.find(link, Path(actual[k].file)) for k,link in links.items()}
         verify_assembly(view.api, parts, layout, actual)
         warnings = ()
+    elif layout.key=='elbow.04':
+        from razvertka.elements.elbow_04.joint import verify_assembly
+        parts = {k:view.find(link, Path(actual[k].file)) for k,link in links.items()}
+        warnings = verify_assembly(view.api,parts,layout,actual)
     else:
         warnings = _planar_joints(view, layout, actual, root, links)
     _require(read_envelope(h.document) == stored and view.read(root, path) == actual,

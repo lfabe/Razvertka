@@ -203,7 +203,9 @@ def _blank(h):
 
 def _member_notice(notices, role, element, message):
     if message and notices is not None:
-        title = getattr(element, 'member_titles', {}).get(role, element.title)
+        suffix = role.removeprefix('sector')
+        default = f'Сектор {suffix}' if role.startswith('sector') and suffix.isdigit() else element.title
+        title = getattr(element, 'member_titles', {}).get(role, default)
         notices[role] = f'{title}. {message}'
 
 

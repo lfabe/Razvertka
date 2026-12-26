@@ -153,7 +153,7 @@ def command(app, parent, role, changes, *, cancel=False, invalid=None):
                     and active.Close(0), 'Не подтверждено закрытие тестового комплекта')
 
 
-def _cycles(app, path, member, measured):
+def _cycles(app, path, member, measured, *, cycles=2):
     api = cad.WindowsCom()
     with opened(app, path, discard=True) as doc:
         top = api.query(doc, 'IKompasDocument3D').TopPart
@@ -169,7 +169,7 @@ def _cycles(app, path, member, measured):
         require(child.role==member.role and not unfold.Unfold, 'Неверное начальное состояние')
         model.check_folded(api, top, roles, p)
         results = []
-        for _ in range(2):
+        for _ in range(cycles):
             unfold.Unfold = True
             require(unfold.Unfold, 'Отказ разгибания')
             cad.check_flat(api, feat, 4, p)
