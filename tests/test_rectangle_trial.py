@@ -26,3 +26,6 @@ class RectangleEvidence(unittest.TestCase):
                 verify_rows(bad,e,CASES)
         with self.assertRaises(ValueError):
             verify_rows(rows[:-1],e,CASES)
+        rows[0]['actual'] = dict(rows[0]['actual'],C1=rows[0]['actual']['C1']+.0009)
+        with self.assertRaises(ValueError):
+            verify_rows(rows,e,CASES)

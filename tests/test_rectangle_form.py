@@ -49,6 +49,27 @@ class RectanglePage(TestCase):
                 c.fields['B'].set.assert_called_with('156' if inner else '160')
                 c.fields['Rv'].set.assert_not_called()
 
+    def test_invalid_height_prevents_reinterpreting_sides_at_creation(self):
+        controls = SectionControls.__new__(SectionControls)
+        controls.page = self.e.form()
+        controls.inner = NS(get=lambda: False)
+        controls.editing = False
+        controls.radios = [Mock(), Mock()]
+        controls.draw = Mock()
+        fields = controls.fields = {k:Mock() for k in self.e.dimensions}
+        for name, field in fields.items():
+            field.get.return_value = str(nominal()[name])
+        fields['H'].get.return_value = ''
+        with self.assertRaises(ValueError):
+            controls.read()
+        for button in controls.radios:
+            button.state.assert_called_with(['disabled'])
+        fields['H'].get.return_value = '300'
+        controls.read()
+        for button in controls.radios:
+            button.state.assert_called_with(['!disabled'])
+        self.assertEqual((controls.params.A, controls.params.B), (200.,160.))
+
     def test_read_measured_units_and_disable_failed_measurements(self):
         m = NS(**nominal(A=215.,B=140.,C1=20.),complete=True,errors={},
                changes={'A':(200.,215.),'B':(160.,140.),'C1':(15.,20.)})

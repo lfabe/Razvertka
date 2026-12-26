@@ -44,11 +44,30 @@ class SectionPipe:
         if context.before and context.before.roles!=tuple(sorted((k,v.Reference) for k,v in roles.items())):
             raise ValueError('Изменились ссылки на операции патрубка.')
 
+    @classmethod
+    def differences(cls, old, new, basis):
+        changes = {k:(old[k],new[k]) for k in cls.dimensions if not abs(old[k]-new[k])<=TOL}
+        a, b = (cls.geometry({k:values[k] for k in cls.dimensions}, basis) for values in (old,new))
+        # Apply the linear tolerance even for a very small angular change.
+        span = max(a.A+a.s, b.A+b.s)
+        for key, first, second in zip(('C1','C2'), a.slopes, b.slopes):
+            if span*abs(first-second)>TOL:
+                changes[key] = old[key],new[key]
+        if not changes:
+            # Small, simultaneous changes of width, height and angle can add up.
+            def rim(p):
+                return tuple(x-p.datum for x in p.limits(p.A/2+p.s))
+            if any(abs(x-y)>TOL for x,y in zip(rim(a),rim(b))):
+                changes = {k:(old[k],new[k]) for k in cls.dimensions if old[k]!=new[k]}
+        return changes
+
     def same(self, left, right):
-        return left.basis==right.basis and all(
-            abs(getattr(left,k)-getattr(right,k))<=TOL for k in (*self.dimensions,'shift'))
+        if left.basis!=right.basis or not abs(left.shift-right.shift)<=TOL:
+            return False
+        a,b = ({k:getattr(m,k) for k in self.dimensions} for m in (left,right))
+        return not self.differences(a,b,left.basis)
 
     def matches(self, actual, params):
         expected = dict(params.input,L=params.seam['width'])
-        return actual.basis==expected['basis'] and all(
-            abs(getattr(actual,k)-expected[k])<=TOL for k in self.dimensions)
+        values = {k:getattr(actual,k) for k in self.dimensions}
+        return actual.basis==expected['basis'] and not self.differences(expected,values,actual.basis)

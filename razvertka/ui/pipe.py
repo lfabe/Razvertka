@@ -43,6 +43,8 @@ class PipeForm:
 
 
 class PipeControls:
+    basis_needs_dimensions = False
+
     def __init__(self, parent, page, changed):
         import tkinter as tk
         from tkinter import ttk
@@ -121,7 +123,7 @@ class PipeControls:
         try:
             self.params = self.page.parse([var.get() for var in self.fields.values()], inner=self.inner.get())
         finally:
-            if self.editing:
+            if self.editing or self.basis_needs_dimensions:
                 for button in self.radios:
                     button.state(["!disabled"] if self.params is not None else ["disabled"])
             self.draw()

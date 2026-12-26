@@ -91,3 +91,25 @@ class ProfileReadback(TestCase):
         self.assertFalse(m.complete)
         self.assertIsNone(m.A)
         self.assertIn('Дуги',m.errors['model'])
+
+    def test_steep_manual_tilt_is_limited_in_mm_at_the_lip(self):
+        from unittest.mock import patch
+        from razvertka.elements.shaped_rect.reader import measure
+        from razvertka.elements.shaped_rect.adapter import RectangularPipe
+        from tests.test_rectangular import nominal
+        element = RectangularPipe()
+        for key in ('C1','C2'):
+            raw = nominal(H=1500.,C1=0.,C2=0.)
+            raw[key] = 80.
+            params = element.prepare(raw)
+            record = NS(input=params.input,seam=params.seam)
+            before = NS(**raw,shift=0.)
+            for delta, changed in ((.0009,True),(.000001,False)):
+                p = replace(params.geometry,**{key:80.+delta})
+                with patch('razvertka.kompas_v24.section.read_model',return_value=p):
+                    result = measure(NS(unfolded=False),record)
+                with self.subTest(key=key,delta=delta):
+                    self.assertTrue(result.complete)
+                    self.assertEqual(key in result.changes,changed)
+                    self.assertEqual(element.same(before,result),not changed)
+                    self.assertEqual(element.matches(result,params),not changed)

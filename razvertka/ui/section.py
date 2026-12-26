@@ -3,6 +3,8 @@ from .pipe import PipeControls, number
 
 
 class SectionControls(PipeControls):
+    basis_needs_dimensions = True
+
     def switch_basis(self, *_):
         p = self.params
         if p is not None:

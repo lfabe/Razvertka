@@ -70,8 +70,7 @@ def measure(snapshot,record):
             if k in ('A','B') and basis=='inner':
                 value -= 2*p.s
             values[k] = value
-            if abs(value-saved[k])>TOL:
-                changes[k] = saved[k],value
+        changes = RectangularPipe.differences(saved, values, basis)
     except Exception as exc:
         errors['model'] = str(exc) or 'Не удалось прочитать профиль и торцы патрубка.'
     return Measurement(**values,basis=basis,unfolded=snapshot.unfolded,changes=changes,errors=errors,shift=shift)

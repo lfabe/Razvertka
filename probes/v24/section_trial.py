@@ -33,6 +33,10 @@ def verify_rows(rows, element, cases):
                 and row['flat'] is flat and row['solid'] is True and row['key']==element.key,
                 f'Изменились связи или состояние в ревизии {i}')
         actual = row['actual']
+        for angle in ('C1','C2'):
+            slope = math.tan(math.radians(values[angle]))
+            observed = math.tan(math.radians(actual.get(angle,math.nan)))
+            require(abs(slope-observed)*(p.A+p.s)<=.001, f'Смещение кромки среза {angle}')
         require(actual.keys()==values.keys() and actual['basis']==values['basis']
                 and all(abs(actual[k]-values[k])<=.001 for k in element.dimensions)
                 and abs(row['length']-p.blank_length)<=.001 and abs(row['thickness']-p.s)<=.001,
