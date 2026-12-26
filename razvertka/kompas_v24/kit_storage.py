@@ -201,7 +201,7 @@ def _blank(h):
     return h.document
 
 
-def _new_member(h, member, catalog):
+def _new_member(h, member, catalog, notices):
     element = catalog.get(member.key)
     params = prepare_inputs(element, dict(member.inputs), False)
     with ExitStack() as stack:
@@ -209,16 +209,18 @@ def _new_member(h, member, catalog):
         record = workflow._build_new(context, element, params, str(uuid4()))
         result = _measure_member(h, None, record, element)
         workflow._check_created(context, result, record, element, params)
+        if context.notice and notices is not None:
+            notices[member.role] = f'{element.title}. {context.notice}'
         return record
 
 
-def build_member(h: Handle, member: Member, before: update.Snapshot | None) -> Record:
+def build_member(h: Handle, member: Member, before: update.Snapshot | None, *, notices=None) -> Record:
     """Build folded geometry only. The kit owns envelope writes, saves and file recovery."""
     h.assert_current()
     _require(h.role == member.role and h.role != 'root', "Неверная роль звена.")
     catalog = application_catalog()
     if before is None:
-        return _new_member(h, member, catalog)
+        return _new_member(h, member, catalog, notices)
 
     child = before.envelope
     _require(isinstance(child, Child) and child.record == before.record
@@ -249,4 +251,6 @@ def build_member(h: Handle, member: Member, before: update.Snapshot | None) -> R
             result = _measure_member(h, child, candidate, element)
             update._check_result(current, result, candidate, request, params, refs)
             tree.highlight_issues(h.document, result.tree)
+        if context.notice and notices is not None:
+            notices[member.role] = f'{element.title}. {context.notice}'
         return candidate

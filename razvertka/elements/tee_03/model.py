@@ -37,6 +37,28 @@ def stations(p,inner):
         station += length
 
 
+def saddle_settings(p,direction):
+    # v24 may join the two sides of the lap in the Boolean cut. Try the
+    # opposite normal and a shorter tool which still covers the entire
+    # projection of the stock, with 5 mm of clearance. Same cylinder.
+    short = p.stock*p.b+(p.diameter/2+p.thickness)*p.a+5.
+    for depth in (p.depth(True),short):
+        yield direction,depth
+        yield not direction,depth
+
+
+def _circle(com,sketch,p,creating):
+    ok,u,v = sketch.GetPointProjectionToXY(*p.axis_point)
+    checked(ok,'Проекция оси выреза')
+    with edit_sketch(com,sketch) as (_,geo):
+        circles = geo.Circles
+        checked(circles.Count==int(not creating),'Состав эскиза врезки')
+        circle = com.query(circles.Add() if creating else circles.Item(0),'ICircle')
+        circle.Xc,circle.Yc,circle.Radius = u,v,p.cutter
+        circle.Style = 1
+        checked(circle.Update(),'Окружность врезки')
+
+
 def trim(com,context,part,p,roles):
     q = com.query
     main = isinstance(p,Header)
@@ -49,7 +71,8 @@ def trim(com,context,part,p,roles):
         roles['boreTilt'] = q(turn,'IModelObject')
     else:
         turn = q(roles['boreTilt'],'IPlane3DByAngle')
-    turn.Direction,turn.Angle = True,p.tool_angle
+    initial = True if creating or main else turn.Direction
+    turn.Direction,turn.Angle = initial,p.tool_angle if initial else p.angle
     checked(turn.Update() and turn.Valid,'Наклон врезки')
     plane = turn
     if main:
@@ -73,15 +96,7 @@ def trim(com,context,part,p,roles):
         roles['boreSketch'] = q(sketch,'IModelObject')
     else:
         sketch = q(roles['boreSketch'],'ISketch')
-    ok,u,v = sketch.GetPointProjectionToXY(*p.axis_point)
-    checked(ok,'Проекция оси выреза')
-    with edit_sketch(com,sketch) as (_,geo):
-        circles = geo.Circles
-        checked(circles.Count==int(not creating),'Состав эскиза врезки')
-        circle = q(circles.Add() if creating else circles.Item(0),'ICircle')
-        circle.Xc,circle.Yc,circle.Radius = u,v,p.cutter
-        circle.Style = 1
-        checked(circle.Update(),'Окружность врезки')
+    _circle(com,sketch,p,creating)
     context.session.assert_current()
     if creating:
         tool = q(base.Extrusions.Add(26),'ICutExtrusion')
@@ -92,8 +107,20 @@ def trim(com,context,part,p,roles):
         tool = q(roles['boreCut'],'ICutExtrusion')
     for side in (True,False):
         tool.SetExtrusionType(side,0)
-        tool.SetDepth(side,p.depth(side))
-    checked(tool.Update() and tool.Valid and not q(tool,'IFeature7').ObjectError,'Вырез по цилиндру')
+    settings = [(True,None)] if main else saddle_settings(p,initial)
+    for direction,depth in settings:
+        context.session.assert_current()
+        if direction!=turn.Direction:
+            turn.Direction,turn.Angle = direction,p.tool_angle if direction else p.angle
+            checked(turn.Update() and turn.Valid and sketch.Update(),'Разворот нормали седловины')
+            _circle(com,sketch,p,False)
+            context.session.assert_current()
+        for side in (True,False):
+            tool.SetDepth(side,p.depth(side) if main else depth)
+        checked(tool.Update() and tool.Valid and not q(tool,'IFeature7').ObjectError,'Вырез по цилиндру')
+        if main or len(model_objects(com,q(tool,'IFeature7'),6,'IFace'))>=4:
+            return
+    raise RuntimeError('КОМПАС объединил грани седловины у нахлёста. Измените угол шва B2.')
 
 
 class Rim:
@@ -165,6 +192,17 @@ def verify_curve(com,p,cut):
     return maximum
 
 
+def flat_distance(rim,walls,cut,point):
+    # v24 can approximate an edge with a spline even where BOTH of
+    # its bounded faces still meet at the analytical sheet boundary.
+    delta = rim.distance(point)
+    if delta>TOL:
+        checked(all(any(0<=f.GetDistanceToPoint(*point)<=TOL for f in group)
+                    for group in (walls,cut)), 'Сопряжение кромок в развёртке')
+    checked(0<=delta<=.01,f'Отклонение ребра развёртки {delta:.6g} мм')
+    return delta
+
+
 def check_development(com,part,p):
     root = com.query(part,'IFeature7')
     check_flat(com,root,4,p)
@@ -176,12 +214,18 @@ def check_development(com,part,p):
     checked(abs(min(stations_y))<=TOL and abs(max(stations_y)-p.blank_length)<=TOL,
             'Ширина развёртки врезки')
     cut = [f for f in faces if not f.IsPlanar]
+    walls = [f for f in faces if f.IsPlanar and
+             abs(math.sumprod(coords(f.GetNormal(.5,.5)),(c,s,0.)))>.999999]
     rim = Rim(com,cut)
-    maximum = max(rim.distance((x*c-y*s,x*s+y*c,z)) for inner in (False,True)
-                  for _,(x,y,z) in stations(p,inner))
-    checked(maximum<=TOL,f'Контур развёртки врезки {maximum:.6g} мм')
-    return maximum
+    return max(flat_distance(rim,walls,cut,(x*c-y*s,x*s+y*c,z))
+               for inner in (False,True) for _,(x,y,z) in stations(p,inner))
 
 
 def build(context,p,roles):
-    return build_trimmed(context,p,roles,trim,check_folded,check_development)
+    errors = []
+    def check(com,part,params):
+        errors.append(check_development(com,part,params))
+    roles = build_trimmed(context,p,roles,trim,check_folded,check)
+    value = f'{max(errors):.6f}'.replace('.',',')
+    context.notice = f'Отклонение кромки развёртки в проверенных точках до {value} мм.'
+    return roles

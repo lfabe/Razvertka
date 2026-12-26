@@ -68,6 +68,7 @@ class KitBackend:
     def __init__(self, session: KitSession):
         self.session = session
         self.warnings = ()
+        self.notices = {}
         self._bindings = WeakKeyDictionary()
 
     @contextmanager
@@ -199,13 +200,14 @@ class KitBackend:
         return measured, state, foreign
 
     def exclusive(self, folder, *, on_success):
+        self.notices.clear()
         return self.session.exclusive(folder, on_success=on_success)
 
     def new(self, role: str) -> Handle:
         return self.session.create(role)
 
     def build(self, member):
-        return build_member(self.session.activate(member.role), member, None)
+        return build_member(self.session.activate(member.role), member, None, notices=self.notices)
 
     def write(self, role, value, *, repairing=False):
         h = self.session.activate(role)
@@ -233,7 +235,7 @@ class KitBackend:
         return assembly.place(self.session.activate('root'), layout, files, None)
 
     def verify_joints(self, layout):
-        return assembly.verify_joints(self.session.activate('root'), layout)
+        return assembly.verify_joints(self.session.activate('root'), layout) + tuple(self.notices.values())
 
     def source(self, role, path):
         return self.session.source(role, path)
@@ -363,7 +365,7 @@ class KitBackend:
 
     def rebuild(self, member, old):
         h = self.session.activate(member.role)
-        return build_member(h, member, capture_member(h, old))
+        return build_member(h, member, capture_member(h, old), notices=self.notices)
 
     def reposition(self, layout, files, root):
         return assembly.place(self.session.activate('root'), layout, files, root)

@@ -15,6 +15,59 @@ from .branch_cases import inset,seated
 
 
 class CutReadback(TestCase):
+    def test_opposite_normal_preserves_saddle_axis_and_swaps_depths(self):
+        from razvertka.elements.tee_03.reader import check_depth
+        from razvertka.elements.tee_03.model import saddle_settings
+        for v in (seated(),dict(inset(),B2=75.),dict(inset(),A=90.)):
+            m = Tee3().prepare(v).members[1]
+            p = Tap().prepare(dict(m.inputs)).geometry
+            t = p.station*p.b
+            center = tuple(x+t*d for x,d in zip(p.axis_point,p.axis))
+            for initial in (True,False):
+                settings = list(saddle_settings(p,initial))
+                self.assertEqual(settings[0],(initial,p.depth(True)))
+                self.assertEqual(len(set(settings)),4)
+                self.assertEqual({d for d,_ in settings},{False,True})
+                for direction,depth in settings:
+                    angle = p.tool_angle if direction else p.angle
+                    a,c,z = recover_tool(angle,center,-1,direction)
+                    self.assertAlmostEqual(a,p.angle)
+                    self.assertAlmostEqual(c,p.offset)
+                    self.assertAlmostEqual(z,p.station)
+                    check_depth(p,center,depth,depth,direction)
+            if p.b:
+                short = (p.diameter/2+p.thickness)*p.a+1.
+                check_depth(p,center,short,p.depth(True),False)
+                with self.assertRaises(ValueError):
+                    check_depth(p,center,p.depth(True),short,False)
+        with self.assertRaises(ValueError):
+            recover_tool(60.,(0.,0.,200.),1,False)
+
+    def test_edge_deviation_only_reported_on_the_confirmed_trim_boundary(self):
+        from types import SimpleNamespace as Obj
+        from razvertka.elements.tee_03.model import flat_distance
+        rim = Obj(distance=lambda pt:.00114434)
+        def at(value):
+            return Obj(GetDistanceToPoint=lambda *xyz:value)
+        pt = (48.,36.,161.)
+        self.assertEqual(flat_distance(rim,[at(0.)],[at(1e-8)],pt),.00114434)
+        for wall,cut in ((.002,.001),(0.,.00101),(-1.,0.),(.005,.005)):
+            with self.assertRaises(RuntimeError):
+                flat_distance(rim,[at(wall)],[at(cut)],pt)
+        with self.assertRaises(RuntimeError):
+            flat_distance(Obj(distance=lambda pt:float('inf')),[at(0.)],[at(0.)],pt)
+
+    def test_only_the_current_build_can_report_member_measurements(self):
+        from unittest.mock import patch,Mock
+        from razvertka.kompas_v24.kit_backend import KitBackend
+        backend = KitBackend(Mock())
+        block = ('Контроль стыка.',)
+        with patch('razvertka.kompas_v24.kit_backend.assembly.verify_joints',return_value=block):
+            backend.notices['tap'] = 'Отклонение седловины.'
+            self.assertEqual(backend.verify_joints(None),(*block,'Отклонение седловины.'))
+            backend.exclusive(None,on_success=None)
+            self.assertEqual(backend.verify_joints(None),block)
+
     def test_distance_uses_bounded_edge_even_when_face_projection_is_wrong(self):
         from types import SimpleNamespace as Obj
         from razvertka.elements.tee_03.model import Rim

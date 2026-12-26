@@ -22,8 +22,12 @@ class Measurement(Basic):
                 and None not in (self.B,self.A,self.C,self.Q,self.Z))
 
 
-def recover_tool(rotation,center,sign):
+def recover_tool(rotation,center,sign,direction=True):
     """Translate along the cylinder axis to its intersection with X = 0."""
+    if not direction:
+        if sign==1:
+            raise ValueError('Проверьте направление оси выреза трубы.')
+        rotation = 180.-rotation
     angle = rotation if sign==1 else 180.-rotation
     if not (0<angle<=90 and all(map(math.isfinite,center))):
         raise ValueError('Проверьте ориентацию цилиндрического выреза.')
@@ -33,9 +37,11 @@ def recover_tool(rotation,center,sign):
     return angle,-sign*y,z
 
 
-def check_depth(p,center,forward,reverse):
+def check_depth(p,center,forward,reverse,direction=True):
     # Both ends must clear the trimmed material. In the run the back
     # end of the tool must remain between the two walls, even after edits.
+    if not direction:
+        forward,reverse = reverse,forward
     offset = center[0]/p.a
     start,end = offset-forward,offset+reverse
     r = p.diameter/2+p.thickness
@@ -65,21 +71,20 @@ def measure(snapshot,record,adapter):
         b = (raw['B']+adapter.zero)%360.
         values['B'] = 0. if 360.-b<1e-9 else b
         plane = q(snapshot.roles['boreTilt'],'IPlane3DByAngle')
-        if not plane.Direction:
-            raise ValueError('Проверьте направление оси выреза.')
+        direction = plane.Direction
         feat = q(snapshot.roles['boreSketch'],'IFeature7')
         edges = model_objects(com,feat,7,'IEdge')
         if len(edges)!=1 or not edges[0].IsSketchEdge or not edges[0].IsCircle:
             raise ValueError('Проверьте окружность эскиза выреза.')
         curve = edges[0].MathCurve
         center = coords(curve.GetCentre())
-        a,c,z = recover_tool(plane.Angle,center,adapter.shape.sign)
+        a,c,z = recover_tool(plane.Angle,center,adapter.shape.sign,direction)
         values.update(A=a,C=c,Z=z,Q=curve.Radius)
         p = adapter.prepare(dict(values,basis=basis)).geometry
         cut = q(snapshot.roles['boreCut'],'ICutExtrusion')
         if not all(cut.ExtrusionType(side)==0 for side in (True,False)):
             raise ValueError('Проверьте тип выдавливания выреза.')
-        check_depth(p,center,cut.Depth(True),cut.Depth(False))
+        check_depth(p,center,cut.Depth(True),cut.Depth(False),direction)
     except Exception as exc:
         reason = str(exc) or 'Не удалось определить кривую сопряжения.'
         errors = {k:reason for k,v in values.items() if v is None} or {'model':reason}
