@@ -48,6 +48,26 @@ class ObliqueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_cut(lines, p.stock, 160, 2)
 
+    def test_subtraction_uses_the_same_oblique_plane_and_must_close_below_the_stock(self):
+        for p in (Oblique(38.3,125.09433750952132,2.,6.,7.576520681869295,90.),
+                  Oblique(height=1600.,angle=75.)):
+            ordinary, waste = p.contour(),p.contour(remove=True)
+            self.assertEqual(ordinary[:2],waste[:2])
+            self.assertLess(waste[2][1],min(0.,waste[1][1]))
+            for contour,remove in ((ordinary,False),(waste,True)):
+                points = [(x,0.,z) for x,z in contour]
+                lines = [(b,a) for a,b in zip(points,points[1:]+points[:1])]
+                args = lines[::-1],p.stock,p.diameter/2,p.thickness
+                h,a = read_cut(*args,remove=remove)
+                self.assertAlmostEqual(h,p.height)
+                self.assertAlmostEqual(a,p.angle)
+                with self.assertRaises(ValueError):
+                    read_cut(*args,remove=not remove)
+            points = [(x,0.,max(z,1.)) for x,z in waste]
+            with self.assertRaises(ValueError):
+                read_cut(list(zip(points,points[1:]+points[:1])),p.stock,p.diameter/2,p.thickness,
+                         remove=True)
+
     def test_contact_heights_and_rotated_profile(self):
         for angle in (0, 45, 90, 125, 180, 270, 315):
             p = Oblique(seam_angle=angle)

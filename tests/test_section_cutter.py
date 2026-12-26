@@ -3,7 +3,8 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch, call
 
-from razvertka.elements.cylinder_02.model import apply_cut
+from razvertka.elements.cylinder_02.geometry import Oblique
+from razvertka.elements.cylinder_02.model import apply_cut,trim
 from tests.test_polygon_geometry import polygon
 
 
@@ -45,3 +46,31 @@ class SectionCutter(unittest.TestCase):
         self.cutter.reset_mock()
         self.trim(0)
         self.assertEqual(self.cutter.Update.call_count,1)
+
+    def test_oblique_end_switches_only_on_34_and_keeps_the_same_operation(self):
+        p = Oblique(38.3,125.09433750952132,2.,6.,7.576520681869295,90.)
+        for initial,errors in ((False,[34,0]),(True,[0]),(True,[34,0]),(False,[34,34]),(False,[32])):
+            with self.subTest(initial=initial,errors=errors):
+                cut = Mock(Cut=initial)
+                roles = dict(slopeCut=cut,slopeSketch=Mock())
+                results = iter(errors)
+                modes = []
+                def update():
+                    modes.append(cut.Cut)
+                    cut.ObjectError = next(results)
+                    cut.Valid = not cut.ObjectError
+                    return True
+                cut.Update.side_effect = update
+                with patch('razvertka.elements.cylinder_02.model._contour') as sketch:
+                    args = self.com,self.ctx,Mock(),p,roles
+                    if errors[-1]:
+                        with self.assertRaisesRegex(RuntimeError,'Косой срез'):
+                            trim(*args)
+                    else:
+                        trim(*args)
+                    self.assertEqual(modes,[initial,not initial][:len(errors)])
+                    self.assertIs(roles['slopeCut'],cut)
+                    self.assertEqual(len(sketch.call_args_list),len(errors))
+                    for c,mode in zip(sketch.call_args_list,modes):
+                        self.assertIs(c.args[1],roles['slopeSketch'])
+                        self.assertEqual(c.args[2],[(x,0.,z) for x,z in p.contour(remove=mode)])

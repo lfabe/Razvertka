@@ -71,9 +71,9 @@ class Oblique(RotatedShell):
         r = self.diameter/2
         return tuple(self.height_at(r*math.cos(t)) for t in (b, b+self.lap/r))
 
-    def contour(self):
-        """Four (X,Z) corners of the retained half-space on the ZX plane."""
+    def contour(self, *, remove=False):
+        """Close the same cutting line around either the retained sheet or the waste."""
         extent = self.diameter/2 + self.thickness + 10.
-        top = self.stock + self.diameter + extent*self.slope
-        return [(-extent, self.stock-self.height_at(-extent)),
-                (extent, self.stock-self.height_at(extent)), (extent, top), (-extent, top)]
+        left, right = (self.stock-self.height_at(x) for x in (-extent, extent))
+        end = min(0., right)-5. if remove else self.stock+self.diameter+extent*self.slope
+        return [(-extent, left), (extent, right), (extent, end), (-extent, end)]

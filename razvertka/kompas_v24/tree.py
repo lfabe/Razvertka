@@ -275,7 +275,11 @@ def _inspect(doc, roles, record):
                  or (prefix == "lower" and record.element == "tee.04.leg"))
         sketches[sketch] = (5, 10) if ridge else (4, 8)
         cutter = q(roles[cut], "ICutExtrusion")
-        _require(ref(cutter.Sketch) == ids[sketch] and not cutter.Cut and cutter.Direction == 2,
+        # Only 202 can also remove the complementary region. Its reader
+        # verifies the corresponding closing edge below the entire stock.
+        allow_waste = required is OBLIQUE_TYPES and record.element == "cylinder.02"
+        _require(ref(cutter.Sketch) == ids[sketch] and (not cutter.Cut or allow_waste)
+                 and cutter.Direction == 2,
                  "Изменён эскиз или направление косого среза.")
     if "cut" in required:
         expected.update({ids["trimSketch"]: {origin, shell}, ids["cut"]: {ids["trimSketch"]},

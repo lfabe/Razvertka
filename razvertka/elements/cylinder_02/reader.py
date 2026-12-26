@@ -51,7 +51,7 @@ def check_depth(cut, limit):
         raise ValueError("Вырез должен перекрывать весь патрубок в обе стороны от плоскости эскиза.")
 
 
-def read_cut(lines, stock, radius, thickness):
+def read_cut(lines, stock, radius, thickness, *, remove=False):
     # Independent of the collection order and of the drawing direction.
     points = [point for segment in lines for point in segment]
     if len(points) != 8 or any(abs(y) > TOL for _, y, _ in points):
@@ -60,11 +60,13 @@ def read_cut(lines, stock, radius, thickness):
     limit = radius + thickness
     if left >= -limit or right <= limit:
         raise ValueError("Срез не охватывает всю ширину обечайки.")
-    zl, zr = (min(z for x, _, z in points if abs(x-side) <= TOL) for side in (left, right))
-    top = max(z for _, _, z in points)
-    if zl <= zr or top <= max(zl, stock):
+    edge, closing = (max, min) if remove else (min, max)
+    zl, zr = (edge(z for x, _, z in points if abs(x-side) <= TOL) for side in (left, right))
+    end = closing(z for _, _, z in points)
+    outside = end < min(0., zr) if remove else end > max(zl, stock)
+    if zl <= zr or not outside:
         raise ValueError("Проверьте угол и границы косого среза.")
-    corners = [(left, 0, zl), (right, 0, zr), (right, 0, top), (left, 0, top)]
+    corners = [(left, 0, zl), (right, 0, zr), (right, 0, end), (left, 0, end)]
     check_contour(lines, corners)
     slope = (zl-zr)/(right-left)
     z = zl - (radius-left)*slope
@@ -97,14 +99,15 @@ def measure(snapshot, record):
         base = read_profile(arcs, raw, basis)
         for key in ("D", "L", "B"):
             values[key] = raw[key]
-        check_depth(com.query(snapshot.roles["slopeCut"], "ICutExtrusion"),
-                    base.diameter/2 + base.thickness)
+        cut = com.query(snapshot.roles["slopeCut"], "ICutExtrusion")
+        check_depth(cut, base.diameter/2 + base.thickness)
         feature = com.query(snapshot.roles["slopeSketch"], "IFeature7")
         edges = model_objects(com, feature, 7, "IEdge")
         if not all(e.IsSketchEdge and e.IsStraight for e in edges):
             raise ValueError("Проверьте отрезки эскиза косого среза.")
         lines = [(coords(e.GetPoint(True)), coords(e.GetPoint(False))) for e in edges]
-        values["H"], values["A"] = read_cut(lines, raw["H"], base.diameter/2, base.thickness)
+        values["H"], values["A"] = read_cut(lines, raw["H"], base.diameter/2, base.thickness,
+                                           remove=cut.Cut)
         Oblique(base.diameter, values["H"], base.thickness, base.lap, values["A"], values["B"])
     except Exception as exc:
         reason = str(exc) or "Не удалось измерить косой срез."

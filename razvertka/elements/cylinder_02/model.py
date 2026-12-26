@@ -78,12 +78,17 @@ def _contour(com, sketch, contour, mark, allow_horizontal=False, original_points
 
 
 def trim(com, context, part, p, roles):
-    contour = [(x, 0., z) for x, z in p.contour()]
-    apply_cut(com, context, part, p, roles, "slope", part.DefaultObject(2), contour, "Косой срез")
+    def region(remove):
+        return [(x, 0., z) for x, z in p.contour(remove=remove)]
+
+    remove = bool(context.before and com.query(roles["slopeCut"], "ICutExtrusion").Cut)
+    apply_cut(com, context, part, p, roles, "slope", part.DefaultObject(2), region(remove),
+              "Косой срез", retry_contour=region(not remove))
 
 
 def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *,
-              allow_horizontal=False, original_points=None, depth=None, retry_depth=None):
+              allow_horizontal=False, original_points=None, depth=None, retry_depth=None,
+              retry_contour=None):
     q = com.query
     container = q(part, "IModelContainer")
     if not context.before:
@@ -105,21 +110,27 @@ def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *,
         roles[prefix+"Cut"] = q(cut, "IModelObject")
     else:
         cut = q(roles[prefix+"Cut"], "ICutExtrusion")
-    for side in (True, False):
-        cut.SetExtrusionType(side, 0)
-        cut.SetDepth(side, p.diameter + p.thickness if depth is None else depth)
-
-    def rebuild():
+    def rebuild(extent):
+        for side in (True, False):
+            cut.SetExtrusionType(side, 0)
+            cut.SetDepth(side, extent)
         return cut.Update() and cut.Valid and not q(cut, "IFeature7").ObjectError
 
-    valid = rebuild()
-    if not valid and retry_depth is not None and q(cut, "IFeature7").ObjectError == 34:
-        # v24 may fail the Boolean for one extent of the tool outside the sheet.
-        # Keep the same operation, sketch, planes and dimensions of the part.
+    extent = p.diameter + p.thickness if depth is None else depth
+    valid = rebuild(extent)
+    if not valid and retry_contour is not None and q(cut, "IFeature7").ObjectError == 34:
+        # v24 can fail at the contact seam. Swap intersection and subtraction
+        # on the same line, keeping the IDs of both the sketch and the cut.
         context.session.assert_current()
-        for side in (True, False):
-            cut.SetDepth(side, retry_depth)
-        valid = rebuild()
+        remove = not cut.Cut
+        _contour(com, sketch, retry_contour, context.mark or (lambda: None))
+        context.session.assert_current()
+        cut.Cut = remove
+        valid = rebuild(extent)
+    elif not valid and retry_depth is not None and q(cut, "IFeature7").ObjectError == 34:
+        # A shaped section can instead use a different extent outside the sheet.
+        context.session.assert_current()
+        valid = rebuild(retry_depth)
     checked(valid, name)
 
 
