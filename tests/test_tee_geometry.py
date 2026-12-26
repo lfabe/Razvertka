@@ -116,3 +116,21 @@ class TeeGeometry(TestCase):
                 Tee1().recover(measured,'outer')
         with self.assertRaises(KitError):
             Tee1().recover({},'outer')
+
+    def test_straight_run_recovered_from_actual_sketch_coordinates(self):
+        from razvertka.elements.cylinder_04.reader import read_ridge
+        for d in (200.,250.,260.,300.):
+            for a in (180.,179.99):
+                inputs = dict(V,A=a,D=d)
+                measured = readings(inputs)
+                for role,m in measured.items():
+                    p = RidgeCylinder().prepare({
+                        k:getattr(m,k) for k in ('basis',*RidgeCylinder.dimensions)}).geometry
+                    pts = p.contour()
+                    h,c1,c2,margin = read_ridge(list(zip(pts,pts[1:]+pts[:1])),p.stock,d/2+p.thickness)
+                    measured[role] = replace(m,H=h,C1=c1,C2=c2,margin=margin)
+                angle = Tee1().recover(measured,'outer')['A']
+                if a == 180.:
+                    self.assertEqual(angle,a)
+                else:
+                    self.assertAlmostEqual(angle,a)

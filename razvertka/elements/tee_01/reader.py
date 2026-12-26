@@ -26,7 +26,10 @@ def recover(measured,basis):
             radius*max(slope(high/4)-slope(low/4),slope(90.-low/2)-slope(90.-high/2))>TOL):
         conflicts['A'] = Conflict('Углы срезов не задают общий угол A.',cuts)
     else:
-        actual['A'] = min(180.,angles['leg1.C1'])
+        # Two measured straight half-cuts identify the exact limit. atan2 of
+        # the other slopes may give 44.99999999999999° for a 45° sketch.
+        straight = cuts['leg2.C2'] == cuts['leg3.C1'] == 0.
+        actual['A'] = 180. if straight else min(180.,angles['leg1.C1'])
     if conflicts:
         raise DimensionConflict(actual,conflicts)
     check_forward(solve(actual),measured)
