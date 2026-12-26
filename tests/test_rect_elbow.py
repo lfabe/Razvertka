@@ -103,3 +103,34 @@ class RectangularElbow(TestCase):
             self.e.recover(data,'outer')
         with self.assertRaises(KitError):
             self.e.prepare(nominal(C=5e-324))
+
+    def test_radial_clearance_is_strict_before_and_after_readback(self):
+        for basis,A in (('outer',200.),('inner',196.)):
+            values = nominal(1,basis=basis,A=A,C=180.,R=102.001)
+            with self.subTest(basis=basis),self.assertRaises(KitError):
+                self.e.prepare(values)
+            valid = self.e.prepare(dict(values,R=102.00101))
+            data = measured(valid)
+            self.assertAlmostEqual(self.e.recover(data,basis)['R'],102.00101)
+            # An external edit to the same equality must be a conflict.
+            with self.assertRaises(DimensionConflict):
+                self.e.recover(change(data,'sector01',H=404.002),basis)
+
+    def test_shallow_turn_roundtrips_both_sketch_planes_without_false_movement(self):
+        from dataclasses import replace
+        from razvertka.elements.shaped_rect.reader import read_section
+        values = nominal(10,C=1.,R=5000.,L1=5000.)
+        initial = self.e.prepare(values)
+        data = measured(initial)
+        for item in initial.members:
+            p = self.e.pipe.prepare(dict(item.inputs)).geometry
+            def lines(top):
+                v = p.contour(top)
+                return list(zip(v,v[1:]+v[:1]))
+            q = read_section(list(p.profile()),p.s,lines(False),lines(True),p.stock)
+            data[item.role] = replace(data[item.role],**vars(q))
+        actual = self.e.recover(data,'outer')
+        proposed = self.e.plan_change(actual,data)
+        self.assertLess(abs(actual['R']-values['R']),1e-8)
+        for a,b in zip(initial.members,proposed.members):
+            self.assertFalse(self.e.moved(a.pose,b.pose,proposed),a.role)

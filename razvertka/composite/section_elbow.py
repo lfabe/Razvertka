@@ -33,6 +33,13 @@ def tangent(angle):
     return -math.sin(angle),math.cos(angle),0.
 
 
+def _clears_axis(radius,section):
+    # Decimal input and the inverse tangent calculation can land on
+    # opposite sides of exactly 0.001 mm. Exclude equality in both paths.
+    limit = section.A/2+section.s+TOL
+    return radius>limit+8*math.ulp(limit)
+
+
 class SectionElbow:
     group = 'Отводы'
     algorithm = 1
@@ -94,7 +101,7 @@ class SectionElbow:
         except (ValueError,ArithmeticError) as exc:
             raise KitError('INVALID_INPUT',f'Вход. {exc}','inlet') from exc
         r = section.A/2
-        if R-r-section.s<=TOL:
+        if not _clears_axis(R,section):
             raise KitError('INVALID_INPUT','Полка доходит до центра изгиба. Увеличьте R.')
         rise = (R+r)*math.tan(t)
         joints = []
@@ -162,12 +169,16 @@ class SectionElbow:
             angles.update({'inlet.C2':parts[first].C2,'outlet.C1':parts[last].C1})
             conflicts['C'] = Conflict('Проверьте углы стыков и прямые торцы отвода.',angles)
         else:
-            actual['C'] = min(180.,parts[first].C1*2*(count+1))
+            # A shallow upper cut on a long inlet loses precision when
+            # subtracting its two large Z coordinates. Use the lowest
+            # sector datum, after checking all the independently read angles.
+            reference = min(middle,key=lambda r:measured[r].shift)
+            actual['C'] = min(180.,parts[reference].C2*2*(count+1))
             t = slope(actual['C']/(2*(count+1)))
             radii = {r:parts[r].H/(2*t)-parts[r].A/2 for r in middle}
             R = radii[middle[0]]
             if (not all(map(math.isfinite,radii.values())) or max(radii.values())-min(radii.values())>TOL or
-                    any(R<=p.A/2+p.s+TOL for p in parts.values())):
+                    any(not _clears_axis(R,p) for p in parts.values())):
                 conflicts['R'] = Conflict('Проверьте радиус отвода и высоты секторов.',radii)
             else:
                 actual['R'] = R

@@ -397,6 +397,13 @@ def _match_section(joint,a,b,r1,r2):
         return tuple(v-2*math.sumprod(n,axis)*w for v,w in zip(axis,n))
     direction = min(abs(math.sumprod(n,v)) for v in (a.z,b.z))
     _require(len(r1)==len(r2) and direction>1e-9,'Разные сечения стыка.',joint.first)
+    plane = (None,joint.center,n,1)
+    def intercept(pose,x,y):
+        return pose.point((x,y,_local_z(pose,plane,x,y)))
+
+    # Each origin may independently be within tolerance of its target.
+    # Only relative displacements in the common plane bound a mismatch.
+    mismatch = math.dist(intercept(a,0.,0.),intercept(b,0.,0.))
     if len(r1)==2:
         # Round members may rotate their seams and reverse their extrusion.
         error = min(math.dist(reflect(a.z),y) for y in (b.z,tuple(-v for v in b.z)))
@@ -407,7 +414,12 @@ def _match_section(joint,a,b,r1,r2):
         error = max(math.dist(reflect(x),y) for x,y in (
             (a.x,b.x),(a.y,b.y),(a.z,tuple(-v for v in b.z))))
         scale = math.hypot(r1[0]+r1[3],r1[1])/direction
-    _require(error*scale + max(abs(u-v) for u,v in zip(r1,r2)) <= TOL,
+        # The projection is affine. Its largest difference over the
+        # bounding rectangle occurs at a corner, including the lip.
+        mismatch = max(mismatch,*(math.dist(intercept(a,x,y),intercept(b,x,y))
+                                   for x in (-r1[0],r1[0]+r1[3]) for y in (-r1[1],r1[1])))
+    envelope_error = mismatch+error*scale if len(r1)==2 else max(mismatch,error*scale)
+    _require(envelope_error + max(abs(u-v) for u,v in zip(r1,r2)) <= TOL,
              'Не совпали номинальные контуры стыка.', joint.first)
 
 

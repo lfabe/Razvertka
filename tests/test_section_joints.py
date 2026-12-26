@@ -38,6 +38,19 @@ class SectionJoints(TestCase):
         with self.assertRaises(KitError):
             _match_section(joint,a,flipped,shape,shape)
 
+    def test_compare_actual_axes_with_each_other_in_the_joint_plane(self):
+        joint = self.layout.joints[0]
+        a,b = [m.pose for m in self.layout.members[:2]]
+        shape = (100.,80.,8.,2.)
+        def move(p,dy,dz):
+            return replace(p,origin=p.point((0.,dy,dz)))
+        # A change of axial stock must not be mistaken for a transverse shift.
+        _match_section(joint,move(a,.0009,12.),move(b,.0009,-4.),shape,shape)
+        _match_section(joint,move(a,.0004,0.),move(b,-.0004,0.),shape,shape)
+        for dims in (shape,(100.,98.)):
+            with self.subTest(dims=dims),self.assertRaises(KitError):
+                _match_section(joint,move(a,.0009,0.),move(b,-.0009,0.),dims,dims)
+
     def test_linear_steps_for_overlapping_ramps(self):
         layout = self.e.prepare(nominal(P2=2.))
         joint = layout.joints[0]
