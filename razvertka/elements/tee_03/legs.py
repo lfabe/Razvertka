@@ -1,5 +1,6 @@
 """Two private roles for the main pipe and the branch of a tee."""
 from razvertka.catalog import Prepared
+from razvertka.kompas_v24 import tree
 from ..cylinder_01.adapter import Cylinder, _number
 from .geometry import Header, Saddle
 
@@ -10,7 +11,16 @@ class Run(Cylinder):
     member_only = True
     dimensions = (*Cylinder.dimensions,'B','A','C','Z','Q','N')
     shape = Header
+    role_types = tree.RUN_TYPES
     zero = 90.
+
+    def build(self,context,params,roles):
+        from .model import build
+        return build(context,params.geometry,roles)
+
+    def measure(self,context,snapshot,record):
+        from .reader import measure
+        return measure(snapshot,record,self)
 
     def form(self,measurement=None):
         raise ValueError('Измените звено в составе тройника.')
@@ -32,4 +42,5 @@ class Tap(Run):
     key = 'tee.03.tap'
     title = 'Ответвление тройника типа 3'
     shape = Saddle
+    role_types = tree.TAP_TYPES
     zero = 0.

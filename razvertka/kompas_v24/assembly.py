@@ -522,6 +522,19 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
     _positions(layout, actual)
     links = {link.role: link for link in root.links}
     _require(links.keys() == {m.role for m in layout.members}, 'Изменился состав сборки.')
+    if layout.key == 'tee.03':
+        from razvertka.elements.tee_03.joint import verify_assembly
+        parts = {k:view.find(link, Path(actual[k].file)) for k,link in links.items()}
+        verify_assembly(view.api, parts, layout, actual)
+        warnings = ()
+    else:
+        warnings = _planar_joints(view, layout, actual, root, links)
+    _require(read_envelope(h.document) == stored and view.read(root, path) == actual,
+             'Состав или положение изменились при проверке.')
+    return tuple(warnings)
+
+
+def _planar_joints(view, layout, actual, root, links):
     sections = {}
     for m in layout.members:
         part = view.find(links[m.role], Path(actual[m.role].file))
@@ -546,6 +559,4 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
                                 f'{step.start:.3f}°–{step.end:.3f}° {reference}')
                     warnings.append(f'Стык {i+1}, {labels[step.role]}. '
                                     f'Неперекрытый выступ {side} до {step.height:.4f} мм, {location}.')
-    _require(read_envelope(h.document) == stored and view.read(root, path) == actual,
-             'Состав или положение изменились при проверке.')
-    return tuple(warnings)
+    return warnings

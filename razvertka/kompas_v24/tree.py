@@ -8,6 +8,8 @@ from ruled_lap_v24 import WindowsCom
 
 
 SHELL_TYPES = dict(profile=5, shell=545)
+RUN_TYPES = dict(SHELL_TYPES, boreTilt=15, borePlane=14, boreSketch=5, boreCut=26)
+TAP_TYPES = dict(SHELL_TYPES, boreTilt=15, boreSketch=5, boreCut=26)
 SECTION_TYPES = dict(SHELL_TYPES, baseSketch=5, baseCut=26, topSketch=5, topCut=26)
 OBLIQUE_TYPES = dict(SHELL_TYPES, slopeSketch=5, slopeCut=26)
 RIDGE_TYPES = dict(SHELL_TYPES, ridgeSketch=5, ridgeCut=26)
@@ -39,6 +41,8 @@ ROLE_NAMES = dict(profile="профиль обечайки", shell="обечай
                   lowerPlane="плоскость нижнего среза", lowerSketch="эскиз нижнего среза",
                   lowerCut="нижний срез",
                   axisPlane="плоскость нормального сечения",
+                  boreTilt="наклон врезки", borePlane="плоскость отверстия",
+                  boreSketch="окружность врезки", boreCut="цилиндрический вырез врезки",
                   baseSketch="эскиз нижнего среза", baseCut="нижний срез",
                   topSketch="эскиз верхнего среза", topCut="верхний срез",
                   sectionPlane="плоскость среза конуса", sectionSketch="эскиз среза конуса",
@@ -95,7 +99,8 @@ def _items(value):
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
     for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES, SECTION_TYPES,
-                   TYPES, APEX_TYPES, CONE_SECTION_TYPES, TILTED_CONE_TYPES, ECCENTRIC_TYPES):
+                   TYPES, APEX_TYPES, CONE_SECTION_TYPES, TILTED_CONE_TYPES, ECCENTRIC_TYPES,
+                   RUN_TYPES, TAP_TYPES):
         if record.features.keys() == schema.keys():
             return schema
     raise GuardError("UNVERIFIED_TREE", "Неизвестная схема связей детали.")
@@ -236,6 +241,16 @@ def _inspect(doc, roles, record):
         expected[ids["axisPlane"]] = {defaults[1], defaults[72]}
         expected[ids["profile"]] = {origin, ids["axisPlane"]}
     sketches = {"profile": (4, 12)}
+    if "boreCut" in ids:
+        expected[ids["boreTilt"]] = {defaults[1], defaults[72]}
+        if "borePlane" in ids:
+            expected[ids["borePlane"]] = {ids["boreTilt"]}
+        expected[ids["boreSketch"]] = {origin, ids.get("borePlane", ids["boreTilt"])}
+        expected[ids["boreCut"]] = {ids["boreSketch"]}
+        sketches["boreSketch"] = (1, 3)
+        cutter = q(roles["boreCut"], "ICutExtrusion")
+        _require(ref(cutter.Sketch) == ids["boreSketch"] and cutter.Cut and cutter.Direction == 2,
+                 "Изменены эскиз или направление выреза врезки.")
     if required is SECTION_TYPES:
         sketches["profile"] = (2*bend_count, 5*bend_count)
     if "tip" in required:

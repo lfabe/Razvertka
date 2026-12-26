@@ -23,9 +23,10 @@ def _sketch_trace(api, roles):
             continue
         feature = api.query(obj, 'IFeature7')
         for edge in model_objects(api, feature, 7, 'IEdge'):
-            ends = sorted(coords(edge.GetPoint(side)) for side in (True, False))
+            ends = ((), ()) if role == 'boreSketch' and edge.IsCircle else sorted(
+                coords(edge.GetPoint(side)) for side in (True, False))
             arc = ()
-            if edge.IsArc:
+            if edge.IsArc or (role == 'boreSketch' and edge.IsCircle):
                 curve = edge.MathCurve
                 arc = (*coords(curve.GetCentre()), curve.Radius, edge.GetLength(1))
             trace.append((role, tuple(round(v, 7) for v in (*ends[0], *ends[1], *arc))))
