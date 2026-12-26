@@ -42,6 +42,7 @@ class StandaloneTests(unittest.TestCase):
         extra = {
             'elements.transition_02': 'adapter form geometry reader',
             'elements.transition_01': 'adapter form geometry guides model reader',
+            'elements.transition_round_rect': 'adapter',
             'elements.elbow_01': 'adapter form geometry reader',
             'elements.elbow_02': 'adapter form',
             'elements.elbow_03': 'adapter form',

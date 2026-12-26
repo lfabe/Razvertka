@@ -9,8 +9,6 @@ from ..section import Piece
 
 # v24 needs a distinct straight edge opposite each flat of the rectangular end.
 HALF_FLAT = .055
-BLEND = .012
-RELIEF = HALF_FLAT*tan(BLEND/2.)
 QUADRANT = pi/2.
 CORNERS = ((1,1),(-1,1),(-1,-1),(1,-1))
 
@@ -40,33 +38,33 @@ def _turn(center,theta):
     return x*cos(theta)-y*sin(theta), x*sin(theta)+y*cos(theta)
 
 
-def _guide(centers,radius,azimuth,extra,jog,relief):
+def _guide(centers,radius,azimuth,extra,jog,relief,angle):
     """Four sides and quarters, split at the two sides of the seam.
 
     The little tangent arcs on a circular end meet the true circle exactly
-    at ±BLEND. Their centres lie HALF_FLAT / sin(BLEND) from its centre.
-    The straight segment is recessed by HALF_FLAT * tan(BLEND / 2).
+    at ±angle. Their centres lie HALF_FLAT / sin(angle) from its centre.
+    The straight segment is recessed by HALF_FLAT * tan(angle / 2).
     The other end uses concentric subdivisions with identical tangent angles.
     """
     sectors = []
-    k = HALF_FLAT/sin(BLEND) if relief else 0.
+    k = HALF_FLAT/sin(angle) if relief else 0.
     begin = int(azimuth//QUADRANT)
     theta = begin*QUADRANT
     for i in range(5):
         center = centers[(begin+i)%4]
         start = theta+i*QUADRANT
         end = start+QUADRANT
-        def blend(angle,a,b):
-            shifted = (center[0]+k*cos(angle),center[1]+k*sin(angle))
+        def blend(direction,a,b):
+            shifted = (center[0]+k*cos(direction),center[1]+k*sin(direction))
             return _arc(shifted,radius-k,a,b)
         if i:
-            first = blend(start+BLEND,start,start+BLEND)
+            first = blend(start+angle,start,start+angle)
             sectors.extend((Piece(sectors[-1].end,first.start),first))
         if i==4:
-            sectors.append(_arc(center,radius,start+BLEND,tau+jog))
+            sectors.append(_arc(center,radius,start+angle,tau+jog))
         else:
-            sectors.append(_arc(center,radius,start+BLEND if i else azimuth,end-BLEND))
-            sectors.append(blend(end-BLEND,end-BLEND,end))
+            sectors.append(_arc(center,radius,start+angle if i else azimuth,end-angle))
+            sectors.append(blend(end-angle,end-angle,end))
     return tuple(sectors+extra)
 
 
@@ -74,6 +72,11 @@ class Layout:
     """The seam sits on one corner cone. Its local z starts at the circle."""
 
     round_index = 1
+    blend_angle = .012
+
+    @classmethod
+    def diameter_loss(cls):
+        return 2*HALF_FLAT*tan(cls.blend_angle/2.)
 
     def __init__(self,p):
         self.inputs = p
@@ -98,7 +101,7 @@ class Layout:
         seam = (p.F-degrees(self.rotation))%360.
         self.cone = EccentricCone(p.D,2*p.R,p.H,hypot(dx,dy),seam%360.,p.s,p.L)
         # Bound the loss of curvature radius on the offset side of every cone.
-        k = HALF_FLAT/sin(BLEND)
+        k = HALF_FLAT/sin(self.blend_angle)
         span = (max(dist(c,self.circle) for c in centers)+p.D/2-p.R)/p.H
         if min(p.R,p.D/2-k) <= p.s*(1.+span**2):
             raise ValueError('Толщина велика для наклона стенок. Увеличьте H или R.')
@@ -113,7 +116,7 @@ class Layout:
         correction = f-self.cone.b
         jog = f-((self.cone.b-radians(wires[0][1]['start_deg']))%tau)
         last = f+(radians(wires[0][-1]['start_deg']+wires[0][-1]['sweep_deg'])-self.cone.b)%tau
-        if not quadrant*QUADRANT+BLEND < jog < f < last < (quadrant+1)*QUADRANT-BLEND:
+        if not quadrant*QUADRANT+self.blend_angle < jog < f < last < (quadrant+1)*QUADRANT-self.blend_angle:
             raise ValueError('Шов должен поместиться на одном скруглении. Измените F, R или L.')
 
         def section(w,centers,radius,circular):
@@ -123,7 +126,7 @@ class Layout:
                 start = radians(a['start_deg'])+correction
                 extra.append(_arc((x+self.circle[0],y+self.circle[1]),a['radius'],
                                   start,start+radians(a['sweep_deg'])))
-            pieces = _guide(centers,radius,f,extra,jog,circular)
+            pieces = _guide(centers,radius,f,extra,jog,circular,self.blend_angle)
             if any(seg.length() < .1-1.e-8 for seg in pieces):
                 raise ValueError('Слишком короткая кромка. Измените F, R или длину нахлёста.')
             return pieces

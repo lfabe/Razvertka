@@ -56,13 +56,30 @@ class ReverseTransition(TestCase):
             p = replace(Transition2.defaults,F=f)
             upper = Layout(p)
             lower = Transition2.layout(p)
-            self.assertEqual(upper.profiles,lower.profiles[::-1])
+            # The start, last seam and flats correspond. Arc boundaries have
+            # separate relief angles on the two native v24 guide types.
+            for w1,w2 in zip(upper.profiles,lower.profiles[::-1]):
+                self.assertEqual(w1[0].start,w2[0].start)
+                self.assertEqual(w1[-4:],w2[-4:])
+                self.assertEqual([p.arc for p in w1],[p.arc for p in w2])
             for x,y in zip(upper.normal,(*lower.normal[:2],-lower.normal[2])):
                 self.assertAlmostEqual(x,y)
             self.assertAlmostEqual(lower.anchor[2]+upper.anchor[2],p.H)
             for idx,profiles in ((0,lower.profiles),(1,upper.profiles)):
                 self.assertAlmostEqual(max(seg.length() for seg in profiles[idx] if not seg.arc),.11)
                 self.assertAlmostEqual(max(seg.length() for seg in profiles[1-idx] if not seg.arc),120.)
+
+    def test_v24_preserves_the_eight_tangent_blends_and_diameter_tolerance(self):
+        for model,angle in ((Layout,.012),(Transition2.layout,.0175)):
+            t = model(Transition2.defaults)
+            circle = t.profiles[model.round_index]
+            blends = [p for p in circle if p.arc and abs(p.sweep-angle)<1.e-9]
+            self.assertEqual(len(blends),8)
+            for seg in blends:
+                for point in (seg.start,seg.end):
+                    self.assertLessEqual(abs(2*dist(point,t.circle)-t.inputs.D),.001)
+            result = recover(model,t.profiles,guide_points(t),t.inputs.s)
+            self.assertAlmostEqual(result.inputs.D,t.inputs.D,places=9)
 
     def test_upper_and_lower_contours_with_same_width_are_still_distinct(self):
         e = Transition2()

@@ -5,6 +5,9 @@ from ..transition_01.geometry import Layout, Transition
 
 class RoundBase(Layout):
     round_index = 0
+    # v24 flattened four of the .012 rad blends to straight lines on
+    # the 380 mm specimen and could no longer unfold the trimmed sheet.
+    blend_angle = .0175
 
 
 class Transition2(Transition1):

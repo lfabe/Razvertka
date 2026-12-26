@@ -4,7 +4,7 @@ from statistics import median
 
 from ..cone_05.trim import SPLIT_FRACTION
 from ..section import match_profile, TOL
-from .geometry import RELIEF,Transition
+from .geometry import Transition
 
 
 def guide_points(layout):
@@ -42,7 +42,7 @@ def recover(layout_type,profiles,rulings,s):
     _,a,b = _center(rect)
     # Thirteen of the seventeen arcs have the unmodified corner radius.
     r = median(seg.radius_at() for seg in rect if seg.arc)
-    d += 2*RELIEF
+    d += layout_type.diameter_loss()
     # The seven decimals of a stored ruling fingerprint are sufficient to
     # identify the arc, but can change the azimuth on a small opening.
     origins = [pt for seg in circle if seg.arc and dist(seg.center,center)<=TOL
