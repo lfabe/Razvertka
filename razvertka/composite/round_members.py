@@ -1,0 +1,91 @@
+"""Shared readback for kits with one 202 at each end and 203s between them."""
+from dataclasses import replace
+import math
+
+from razvertka.catalog import application_catalog
+from razvertka.elements.cylinder_01.reader import TOL
+from .inspect import Conflict
+from .model import KitError
+
+
+def outer(m):
+    return m.D + (2*m.s if m.basis == 'inner' else 0.)
+
+
+def slope(angle):
+    return math.tan(math.radians(angle))
+
+
+def _check(role, m, double):
+    fields = ('D', 'H', 'L', 's', 'B') + (('A1', 'A2', 'A3', 'shift') if double else ('A',))
+    if (not m.complete or m.basis not in ('outer', 'inner') or
+            any(type(getattr(m, k, None)) not in (int, float) or not math.isfinite(getattr(m, k))
+                for k in fields)):
+        raise KitError('INCOMPLETE', 'Не удалось измерить все размеры звена.', role)
+    if m.unfolded:
+        raise KitError('UNFOLDED', 'Сверните звено и сохраните его перед изменением.', role)
+
+
+def read_common(measured, basis, seams):
+    if measured.keys() != seams.keys() or basis not in ('outer', 'inner'):
+        raise KitError('INCOMPLETE', 'Проверьте состав звеньев и базу диаметра.')
+    first, *_, last = seams
+    for role, m in measured.items():
+        _check(role, m, role not in (first, last))
+    actual = {'basis': basis, **{field: measured[role].B for role, field in seams.items()}}
+    conflicts = {}
+    for key, label in (('s', 'Толщина'), ('L', 'Нахлёст'), ('D', 'Наружный диаметр')):
+        values = {r: outer(m) if key == 'D' else getattr(m, key) for r, m in measured.items()}
+        if max(values.values())-min(values.values()) > TOL:
+            conflicts[key] = Conflict(f'{label} различается по звеньям.', values)
+        elif key == 'D' and basis == 'inner':
+            if 's' in actual:
+                actual[key] = values[first]-2*actual['s']
+        else:
+            actual[key] = values[first]
+    return actual, conflicts
+
+
+def check_forward(layout, measured):
+    catalog = application_catalog()
+    for member in layout.members:
+        m = measured[member.role]
+        element = catalog.get(member.key)
+        expected = element.prepare(dict(member.inputs))
+        # A change of displayed basis cannot change the physical diameter.
+        diameter = expected.geometry.diameter - (2*m.s if m.basis == 'inner' else 0.)
+        local = element.prepare(dict(member.inputs, basis=m.basis, D=diameter))
+        if not element.matches(m, local):
+            raise KitError('INCONSISTENT', 'Прямой расчёт не воспроизводит размеры.', member.role)
+
+
+def with_shifts(layout, shifts):
+    """Move each local 203 origin opposite its own measured stock allowance."""
+    members = []
+    for m in layout.members:
+        if m.key == 'cylinder.03':
+            shift = shifts[m.role]
+            if not math.isfinite(shift) or shift + 5. <= 0:
+                raise KitError('INVALID_INPUT', 'Припуск не перекрывает срез.', m.role)
+            m = replace(m, pose=replace(m.pose, origin=m.pose.point((0., 0., -shift))))
+        members.append(m)
+    return replace(layout, members=tuple(members))
+
+
+def span(layout):
+    return max(max(m.inputs['H'], m.inputs['D'], math.hypot(*m.pose.origin))
+               for m in layout.members)
+
+
+class RoundKit:
+    @staticmethod
+    def requires_sync(origin, measurements):
+        return any(set(m.changes) - ({'B'} if role == origin else set())
+                   for role, m in measurements.items())
+
+    @staticmethod
+    def moved(actual, expected, layout):
+        length = span(layout)
+        points = ((0., 0., 0.), (length, 0., 0.), (0., length, 0.), (0., 0., length))
+        # A sub-tolerance translation can still penetrate an adjacent shell.
+        return any(math.dist(actual.point(p), expected.point(p)) > 1e-8 for p in points)
