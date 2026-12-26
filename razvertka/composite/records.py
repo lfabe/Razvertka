@@ -18,8 +18,9 @@ def element_for(key, algorithm):
     from razvertka.elements.elbow_02.adapter import RectElbow
     from razvertka.elements.elbow_03.adapter import PolygonElbow
     from razvertka.elements.transition_02.adapter import Duck
+    from razvertka.elements.tee_01.adapter import Tee1
 
-    for kind in (Duck, Elbow, RectElbow, PolygonElbow):
+    for kind in (Duck, Elbow, RectElbow, PolygonElbow, Tee1):
         if type(algorithm) is int and key == kind.key and algorithm == kind.algorithm:
             return kind()
     raise KitError('INVALID_RECORD', 'Неизвестный тип или алгоритм узла.')

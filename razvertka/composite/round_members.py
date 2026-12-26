@@ -1,4 +1,4 @@
-"""Shared readback for kits with one 202 at each end and 203s between them."""
+"""Shared readback for kits of standard round pipes."""
 from dataclasses import replace
 import math
 
@@ -16,8 +16,8 @@ def slope(angle):
     return math.tan(math.radians(angle))
 
 
-def _check(role, m, double):
-    fields = ('D', 'H', 'L', 's', 'B') + (('A1', 'A2', 'A3', 'shift') if double else ('A',))
+def _check(role, m, extra):
+    fields = ('D', 'H', 'L', 's', 'B') + extra
     if (not m.complete or m.basis not in ('outer', 'inner') or
             any(type(getattr(m, k, None)) not in (int, float) or not math.isfinite(getattr(m, k))
                 for k in fields)):
@@ -26,12 +26,13 @@ def _check(role, m, double):
         raise KitError('UNFOLDED', 'Сверните звено и сохраните его перед изменением.', role)
 
 
-def read_common(measured, basis, seams):
+def read_common(measured, basis, seams, *, extra=None):
     if measured.keys() != seams.keys() or basis not in ('outer', 'inner'):
         raise KitError('INCOMPLETE', 'Проверьте состав звеньев и базу диаметра.')
     first, *_, last = seams
     for role, m in measured.items():
-        _check(role, m, role not in (first, last))
+        fields = extra or (('A',) if role in (first,last) else ('A1','A2','A3','shift'))
+        _check(role, m, fields)
     actual = {'basis': basis, **{field: measured[role].B for role, field in seams.items()}}
     conflicts = {}
     for key, label in (('s', 'Толщина'), ('L', 'Нахлёст'), ('D', 'Наружный диаметр')):

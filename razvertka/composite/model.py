@@ -69,6 +69,11 @@ class Joint:
 
 
 @dataclass(frozen=True)
+class HalfJoint(Joint):
+    """A radial joint occupying the negative tangent half of its ellipse."""
+
+
+@dataclass(frozen=True)
 class Layout:
     key: str
     inputs: Mapping
