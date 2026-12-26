@@ -88,6 +88,25 @@ class TeeSections(TestCase):
             with self.assertRaises(DimensionConflict):
                 e.recover(measured,'outer')
 
+    def test_conflict_does_not_hide_a_separate_bevel_edit(self):
+        kit = Tee5()
+        for field in ('s','L'):
+            for basis in ('inner','outer'):
+                measured = {m.role:dimensions(m) for m in kit.prepare(unequal()).members}
+                leg = measured['inclined']
+                setattr(leg,field,getattr(leg,field)+1.)
+                with self.assertRaises(DimensionConflict) as exc:
+                    kit.recover(measured,basis)
+                self.assertEqual(set(exc.exception.conflicts),{field})
+                leg.C2 += .3
+                with self.subTest(field=field,basis=basis),self.assertRaises(KitError) as exc:
+                    kit.recover(measured,basis)
+                self.assertEqual(exc.exception.code,'INCONSISTENT')
+
+    def test_central_dimensions_use_the_form_labels(self):
+        with self.assertRaisesRegex(KitError,'Dtr > dtr.*Ltr ≥ 2s'):
+            Tee5().prepare(dict(unequal(),Ltr=3.))
+
     def test_lap_from_base_to_free_end_and_rights(self):
         e = Tee5()
         self.assertEqual(e.editable_fields('central'),('B1',))

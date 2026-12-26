@@ -21,6 +21,9 @@ class Tee5(ForkKit):
 
     def prepare(self,inputs):
         v = parameters(inputs,self.fields)
+        return self._layout(v)
+
+    def _layout(self,v,*,measured=None):
         try:
             cut = junction(v)
         except (ValueError,ArithmeticError) as exc:
@@ -45,6 +48,8 @@ class Tee5(ForkKit):
                     raise ValueError('Линия перелома выше свободного торца.')
                 data = dict(basis=v['basis'],D=2*r,d=tip,H=h,C1=c1,C2=c2,
                             X=u0,B=v[field],s=v['s'],L=v['L'])
+                if measured is not None:
+                    data.update(s=measured[role].s,L=measured[role].L)
                 if v['basis']=='inner':
                     data['D'] -= 2*v['s']/math.cos(cut.b if role=='central' else cut.p)
                 p = Leg().prepare(data).geometry
@@ -80,14 +85,18 @@ class Tee5(ForkKit):
                 conflicts[k] = Conflict(f'Проверьте {k} обоих звеньев.',values)
             else:
                 v[k] = values['central']
-        if conflicts:
-            raise DimensionConflict(v,conflicts)
-        for m in self.prepare(v).members:
+        # A resolvable sheet conflict must not conceal incompatible cuts.
+        # The outer intersection follows the central taper even when the
+        # two sheets have different gauges. Use each sheet's own lap.
+        check = dict(v,basis='outer',Dtr=base,dtr=tr.top,dp=p.top,s=tr.thickness,L=tr.lap)
+        for m in self._layout(check,measured=measured).members:
             reading = measured[m.role]
             data = dict(m.inputs)
-            if reading.basis!=basis:
-                delta = 2*Leg().prepare(data).geometry.step*(1 if basis=='inner' else -1)
-                data.update(basis=reading.basis,D=data['D']+delta,d=data['d']+delta)
+            if reading.basis=='inner':
+                delta = 2*Leg().prepare(data).geometry.step
+                data.update(basis='inner',D=data['D']-delta,d=data['d']-delta)
             if not Leg().matches(reading,Leg().prepare(data)):
                 raise KitError('INCONSISTENT','Срезы не соответствуют размерам тройника.',m.role)
+        if conflicts:
+            raise DimensionConflict(v,conflicts)
         return v

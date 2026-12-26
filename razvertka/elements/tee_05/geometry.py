@@ -10,6 +10,8 @@ def slopes(v):
     d,length,h = v['dp'],v['Ltr'],v['Lp']
     if min(v['dtr'],d,h)<=0:
         raise ValueError('Проверьте dtr, dp и Lp. Нужны положительные размеры.')
+    if not v['Dtr']>v['dtr'] or not length>=2*v['s']>0:
+        raise ValueError('Требуются Dtr > dtr и Ltr ≥ 2s при положительной толщине.')
     b = atan(taper(v['Dtr']-v['dtr'],length,v['s']))
     q = v['dtr']/2*cos(b)+length*sin(b)
     if not d/2<q<hypot(h,d/2):
