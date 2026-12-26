@@ -12,6 +12,17 @@ from razvertka.composite.records import Link, dump, load
 from razvertka.record import Record
 
 
+def _measurement(key, values):
+    if key=='shaped.rect':
+        from razvertka.elements.shaped_rect.reader import Measurement
+        return Measurement(**values,shift=0.)
+    if key=='cylinder.03':
+        from razvertka.elements.cylinder_03.reader import Measurement
+        return Measurement(**values,shift=0.)
+    from razvertka.elements.cylinder_02.reader import Measurement
+    return Measurement(**values)
+
+
 class PowerLoss(BaseException):
     """Skip normal exception handling, like a terminated helper."""
 
@@ -65,10 +76,8 @@ class FakeBackend:
         assert self.active_role == member.role
         element = application_catalog().get(member.key)
         p = element.prepare(dict(member.inputs))
-        from razvertka.elements.cylinder_02.reader import Measurement as Single
-        from razvertka.elements.cylinder_03.reader import Measurement as Double
         values = dict(member.inputs, errors={}, changes={}, unfolded=False)
-        self.measured[member.role] = (Double(**values, shift=0.) if 'A1' in values else Single(**values))
+        self.measured[member.role] = _measurement(member.key,values)
         self.poses[member.role] = member.pose
         return Record(str(uuid4()), p.input, p.seam, p.sheet,
                       {k: str(uuid4()) for k in element.role_types},
@@ -221,13 +230,11 @@ class FakeBackend:
         return backend
 
     def _measure_files(self):
-        from razvertka.elements.cylinder_02.reader import Measurement as Single
-        from razvertka.elements.cylinder_03.reader import Measurement as Double
         for link in self.records['root'].links:
             r = link.role
             record = self.records[r].record
             values = dict(record.input, L=record.seam['width'], unfolded=False, changes={}, errors={})
-            self.measured[r] = (Double(**values, shift=0.) if 'A1' in values else Single(**values))
+            self.measured[r] = _measurement(record.element,values)
             self.poses[r] = link.pose
         self.identities = {k: str(uuid4()) for k in self.paths}
 

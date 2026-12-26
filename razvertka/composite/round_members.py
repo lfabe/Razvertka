@@ -73,7 +73,12 @@ def with_shifts(layout, shifts):
 
 
 def span(layout):
-    return max(max(m.inputs['H'], m.inputs['D'], math.hypot(*m.pose.origin))
+    def width(v):
+        if 'D' in v:
+            return v['D']
+        return max(v['A'],v['B'])+3*v['s']
+
+    return max(max(m.inputs['H'], width(m.inputs), math.hypot(*m.pose.origin))
                for m in layout.members)
 
 
