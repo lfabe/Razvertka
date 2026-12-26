@@ -45,7 +45,7 @@ class CreationTests(unittest.TestCase):
         match(root, children)
         self.assertEqual([len(children[r].record.features) for r in ('left', 'middle', 'right')], [4, 7, 4])
         self.assertEqual(len({root.instance, *(x.instance for x in root.links)}), 4)
-        self.assertEqual(len(application_catalog().list_ready()), 11)
+        self.assertEqual(application_catalog().kind(root.key), 'composite')
 
     def test_same_name_in_different_parents_is_independent(self):
         a = self.build()

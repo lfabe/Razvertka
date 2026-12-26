@@ -25,7 +25,7 @@ from .duck_probe import ROLES, RUNS, check_session, guard_path, launch, require
 
 def registry():
     catalog = application_catalog()
-    catalog.register_composite(Duck())
+    require(catalog.kind(Duck.key)=='composite', 'Нет «Утки» в каталоге')
     return catalog
 
 

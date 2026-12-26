@@ -40,6 +40,7 @@ class Record:
         registry = catalog if catalog is not None else application_catalog()
         try:
             element = registry.get(self.element)
+            _require(registry.kind(self.element) == "part", "Ожидалась запись одиночной детали.")
             _require(self.algorithm == element.algorithm, "Версия алгоритма не поддерживается.")
             return element.unpack(self).geometry
         except (KeyError, TypeError, ValueError, ArithmeticError) as exc:

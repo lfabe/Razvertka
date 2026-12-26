@@ -1,4 +1,5 @@
 """Kit command routing on the command STA. Only values go to Tk."""
+from dataclasses import replace
 from pathlib import Path
 
 from razvertka.commands import Prompt, Result
@@ -40,7 +41,7 @@ def kit_result(outcome):
     if outcome.backup:
         lines.append(f'Резервная копия — {outcome.backup}')
     warning = bool(outcome.warnings) or outcome.code in ('RECOVERED', 'RECOVERY_REQUIRED', 'INCOMPLETE')
-    return Result(outcome.code, '\n'.join(dict.fromkeys(filter(None, lines))), warning)
+    return Result(outcome.code, '\n'.join(dict.fromkeys(filter(None, lines))), warning, outcome.paths)
 
 
 def run_kit(backend, element, before, inputs: dict, ask) -> Outcome:
@@ -69,8 +70,11 @@ def run_kit(backend, element, before, inputs: dict, ask) -> Outcome:
         return _CANCEL
     if before is None:
         root = create(backend, element, inputs, parent, name)
-        return Outcome('CREATED', root.revision, backend.warnings, None)
-    return edit(backend, before, inputs)
+        return Outcome('CREATED', root.revision, backend.warnings, None, tuple(files.values()))
+    outcome = edit(backend, before, inputs)
+    if outcome.code in ('UPDATED', 'UNCHANGED', 'RECOVERED'):
+        return replace(outcome, paths=tuple(files.values()))
+    return outcome
 
 
 def _repair(backend, ask):
@@ -120,6 +124,8 @@ def route_edit(session, registry, ask):
             if journal is None or path in journal.files.values():
                 outcome = resume(backend, path.parent, lambda text: ask('recovery', text))
                 if outcome is not None:
+                    if journal and outcome.code in ('CREATED', 'UPDATED', 'RECOVERED', 'LINK_REPAIRED'):
+                        outcome = replace(outcome, paths=tuple(journal.files.values()))
                     return kit_result(outcome)
         record = read_envelope(doc)
         if record is None:

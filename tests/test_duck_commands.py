@@ -23,7 +23,6 @@ class DuckCommands(unittest.TestCase):
     def setUp(self):
         self.catalog = application_catalog()
         self.duck = Duck()
-        self.catalog.register_composite(self.duck)
         self.parent = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.backend = FakeBackend()
         self.doc = NS(DocumentType=5, PathName='', Name='Утка.a3d')
@@ -33,9 +32,10 @@ class DuckCommands(unittest.TestCase):
                                                return_value=self.backend))
         self.read = self.enterContext(patch('razvertka.composite.commands.read_envelope'))
         self.ask = Mock()
+        self.report = Mock()
 
     def execute(self, mode='edit'):
-        return commands.execute(NS(mode=mode), self.ask, Mock(), catalog=self.catalog)
+        return commands.execute(NS(mode=mode), self.ask, self.report, catalog=self.catalog)
 
     def existing(self, role='root'):
         b = self.backend
@@ -51,7 +51,7 @@ class DuckCommands(unittest.TestCase):
         self.assertEqual(self.catalog.kind('transition.02'), 'composite')
         self.assertEqual(self.catalog.kind('cone.02'), 'part')
         self.assertEqual(self.duck.editable_fields('right'), ('B3',))
-        self.assertEqual(len(application_catalog().list_ready()), 11)
+        self.assertEqual(len(application_catalog().list_ready()), 12)
         self.assertEqual(len([e.form() for e in self.catalog.list_ready()]), 12)
         with self.assertRaises(ValueError):
             self.catalog.register_composite(self.duck)
@@ -77,6 +77,7 @@ class DuckCommands(unittest.TestCase):
         self.assertEqual(self.backend.records['root'].inputs['B1'], 12.5)
         for path in self.backend.paths.values():
             self.assertIn(str(path), self.ask.call_args.args[1])
+            self.assertIn(str(path), self.report.call_args.args[1].splitlines())
 
     def test_cancel_before_update(self):
         self.existing()
@@ -95,6 +96,8 @@ class DuckCommands(unittest.TestCase):
         result = self.execute()
         self.assertEqual(result.code, 'UPDATED', result.message)
         self.assertIn('.backup-', result.message)
+        for path in self.backend.paths.values():
+            self.assertIn(str(path), self.report.call_args.args[1].splitlines())
         self.assertEqual(self.backend.records['root'].inputs['H'], 325.)
 
     def test_no_single_part_fallback(self):

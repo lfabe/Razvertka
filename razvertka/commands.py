@@ -24,6 +24,7 @@ class Result:
     code: str
     message: str = ""
     warning: bool = False
+    paths: tuple[Path, ...] = ()
 
 
 CANCELLED = Result("CANCELLED")
@@ -161,5 +162,5 @@ def execute(request, ask, report, catalog=None):
         result = Result(getattr(exc, "code", "INVALID_RECORD"), str(exc), True)
     except Exception as exc:
         result = Result("API_ERROR", f"Не удалось завершить команду. {exc}", True)
-    report(result.code, result.message)
+    report(result.code, "\n".join((result.message, *map(str, result.paths))))
     return result

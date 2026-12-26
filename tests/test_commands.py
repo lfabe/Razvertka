@@ -82,7 +82,10 @@ class CommandsTests(unittest.TestCase):
         self.element = application_catalog().get("cone.02")
         self.m = Measurement(200, 80, 80, 2.4, 6, "inner", True, {}, {})
         self.before = NS(element=self.element, record=sample(), measurement=self.m, tree=NS(issues=[]))
-        self.session = NS(document=NS(Name="Конус.m3d", PathName="Конус.m3d"), assert_current=Mock())
+        self.session = NS(document=NS(Name="Конус.m3d", PathName="Конус.m3d", DocumentType=4),
+                          assert_current=Mock(), _check=Mock())
+        self.enterContext(patch("razvertka.composite.commands.read_envelope", return_value=None))
+        self.enterContext(patch("razvertka.composite.commands.backend_for"))
         self.ask = Mock(return_value=None)
         self.report = Mock()
         for name in ("inspect", "edit", "create"):
@@ -101,7 +104,7 @@ class CommandsTests(unittest.TestCase):
         prompt = self.ask.call_args.args[1]
         self.assertFalse(prompt.edit)
         self.assertEqual([page.key for page in prompt.pages],
-                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03", "cylinder.04", "cylinder.05", "cone.01", "cone.03", "cone.04", "cone.05", "cone.06"])
+                         ["cone.02", "cylinder.01", "cylinder.02", "cylinder.03", "cylinder.04", "cylinder.05", "cone.01", "cone.03", "cone.04", "cone.05", "cone.06", "transition.02"])
         data = prompt.pages[0].inputs
         self.assertEqual(data, dict(basis="outer", D=300, d=80, H=400, s=2, L=6))
         self.create.assert_not_called()

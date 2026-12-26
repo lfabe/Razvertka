@@ -14,6 +14,7 @@ class Outcome:
     revision: int | None
     warnings: tuple[str, ...]
     backup: Path | None
+    paths: tuple[Path, ...] = ()
 
 
 class KitError(RuntimeError):

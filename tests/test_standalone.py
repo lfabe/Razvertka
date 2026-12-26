@@ -39,7 +39,23 @@ class StandaloneTests(unittest.TestCase):
                                 for name in ("adapter", "form", "model", "geometry", "reader"))
         modules.update("razvertka.elements.cone_04."+name
                        for name in ("adapter", "form", "geometry", "reader"))
+        extra = {
+            'elements.transition_02': 'adapter form geometry reader',
+            'elements.cone_05': 'adapter form geometry reader profile development model trim',
+            'elements.cone_06': 'adapter form geometry reader',
+            'kompas_v24': 'session assembly kit_backend kit_session kit_storage',
+            'composite': 'commands create edit files inspect joints journal model records recovery repair',
+        }
+        added = {f'razvertka.{package}.{module}' for package, names in extra.items()
+                 for module in names.split()}
+        modules.update(added)
         check_runtime(dependencies, modules)
+        for missing in sorted(added):
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, missing):
+                check_runtime(dependencies, modules - {missing})
+        for probe in ("probes", "probes.v24.duck_trial"):
+            with self.subTest(probe=probe), self.assertRaisesRegex(ValueError, "probes"):
+                check_runtime(dependencies, modules | {probe})
         for name in ("adapter", "form", "geometry", "reader"):
             with self.assertRaisesRegex(ValueError, "cone_04"):
                 check_runtime(dependencies, modules - {f"razvertka.elements.cone_04.{name}"})

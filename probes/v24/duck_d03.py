@@ -109,7 +109,7 @@ def run_d03():
             for name in ('first', 'second'):
                 require(_hashes(run, run/name/'Утка') == report[name]['hashes'],
                         'Изменились файлы ' + name)
-            require(len(application_catalog().list_ready()) == 11, 'Изменён каталог')
+            require(application_catalog().kind(Duck.key) == 'composite', 'Нет «Утки» в каталоге')
             lease.assert_current()
             check_session(app)
             require(app.EnableTaskAccess, 'Не возвращён ввод')

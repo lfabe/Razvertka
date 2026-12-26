@@ -42,6 +42,16 @@ def check_runtime(dlls, modules):
                             for name in ("adapter", "form", "model", "geometry", "reader"))
     required_modules.update("razvertka.elements.cone_04."+name
                             for name in ("adapter", "form", "geometry", "reader"))
+    for package, names in (
+        ("elements.cone_05", "adapter development form geometry model profile reader trim"),
+        ("elements.cone_06", "adapter form geometry reader"),
+        ("elements.transition_02", "adapter form geometry reader"),
+        ("kompas_v24", "session assembly kit_backend kit_session kit_storage"),
+        ("composite", "commands create edit files inspect joints journal model records recovery repair"),
+    ):
+        required_modules.update(f"razvertka.{package}.{name}" for name in names.split())
+    if any(name.split(".", 1)[0] == "probes" for name in modules):
+        raise ValueError("Diagnostic probes in production worker")
     missing = (required - dlls) | (required_modules - modules)
     if missing:
         raise ValueError("Incomplete worker: " + ", ".join(sorted(missing)))
