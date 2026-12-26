@@ -15,6 +15,10 @@ class Tee5(ForkKit):
     seams = {'central':'B1','inclined':'B2'}
     fields = ('Dtr','dtr','Ltr','dp','Lp','Ar','s','L','B1','B2')
 
+    def form(self,measurement=None):
+        from .form import AsymForm
+        return AsymForm(self,measurement)
+
     def prepare(self,inputs):
         v = parameters(inputs,self.fields)
         try:

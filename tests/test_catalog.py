@@ -29,14 +29,14 @@ class CatalogTests(unittest.TestCase):
     def test_accepted_composites_in_release(self):
         catalog = application_catalog()
         self.assertEqual(tuple(e.key for e in catalog.list_ready()), READY)
-        for key in ('transition.02', 'elbow.01', 'elbow.02', 'elbow.03', 'tee.01', 'tee.02', 'tee.03', 'tee.04'):
+        for key in ('transition.02', 'elbow.01', 'elbow.02', 'elbow.03', 'tee.01', 'tee.02', 'tee.03', 'tee.04', 'tee.05'):
             self.assertEqual(catalog.kind(key), 'composite')
             self.assertTrue(catalog.get(key).form().composite)
         self.assertIs(trial_catalog, application_catalog)
 
     def test_record_checks_registered_version(self):
         record = sample()
-        for key in ('transition.02', 'elbow.01', 'elbow.02', 'elbow.03', 'tee.01', 'tee.02', 'tee.03', 'tee.04'):
+        for key in ('transition.02', 'elbow.01', 'elbow.02', 'elbow.03', 'tee.01', 'tee.02', 'tee.03', 'tee.04', 'tee.05'):
             with self.assertRaises(RecordError):
                 encode(replace(record, element=key))
         with self.assertRaises(RecordError):

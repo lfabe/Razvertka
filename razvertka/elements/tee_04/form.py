@@ -5,7 +5,7 @@ from razvertka.composite.model import KitError
 from razvertka.ui.pipe import number
 from razvertka.ui.three_pipes import ThreePipeControls,_fmt,joint_notice,seam_view
 from ..cylinder_01.adapter import _number
-from .adapter import Leg,TITLES
+from .adapter import Leg
 from .geometry import taper
 
 
@@ -20,6 +20,8 @@ class ForkForm:
     composite = True
     native_flat = False
     complete = True
+    diameters = ('D','d')
+    convert = staticmethod(change_basis)
     defaults = dict(basis='outer',D=300.,d=160.,Lp=400.,Ar=30.,s=2.,L=6.,B1=180.,B2=180.)
     labels = dict(D='Диаметр основания',d='Диаметр торца',Lp='По оси звена',
                   Ar='От вертикали, °',s='Толщина стенки',L='Нахлёст',
@@ -32,7 +34,7 @@ class ForkForm:
         self.editing = before is not None
         self.editable = element.editable_fields(before.origin if before else 'root')
         self.inputs = ({k:before.actual.get(k) for k in self.defaults} if before else self.defaults.copy())
-        self.notice = joint_notice(before,TITLES,element.fields)
+        self.notice = joint_notice(before,element.titles,element.fields)
         self.measurements = before.measurements if before else None
         self.poses = {k:v.pose for k,v in before.placements.items()} if before else {}
 
@@ -43,12 +45,17 @@ class ForkForm:
         except KitError as exc:
             raise ValueError(str(exc)) from exc
         v = layout.inputs
-        p = Leg().prepare(dict(layout.members[0].inputs)).geometry
-        sizes = f"Между осями   {_fmt(2*v['Ar'])}°    ·    Наружный Ø в пересечении осей   {_fmt(p.bottom)} мм"
-        moved = [TITLES[m.role].lower() for m in layout.members if m.role in self.poses
+        sizes = self.sizes(layout)
+        moved = [self.element.titles[m.role].lower() for m in layout.members if m.role in self.poses
                  and self.element.moved(self.poses[m.role],m.pose,layout)]
         note = 'Изменится положение — '+', '.join(moved) if moved else 'Расположите оба нахлёста со стороны свободного края.'
         return {k:v[k] for k in self.editable},sizes+'\n'+note,layout
+
+    @staticmethod
+    def sizes(layout):
+        v = layout.inputs
+        p = Leg().prepare(dict(layout.members[0].inputs)).geometry
+        return f"Между осями   {_fmt(2*v['Ar'])}°    ·    Наружный Ø в пересечении осей   {_fmt(p.bottom)} мм"
 
     def mount(self,parent,changed):
         return ForkControls(parent,self,changed,self.labels,self.draw)
@@ -63,12 +70,14 @@ class ForkControls(ThreePipeControls):
         target = self.basis.get()
         if target==self.previous:
             return
+        values = {k:v.get() for k,v in self.fields.items()}
+        values['basis'] = self.previous
         self.previous = target
         try:
-            dims = change_basis({k:v.get() for k,v in self.fields.items()},target)
+            dims = self.page.convert(values,target)
         except (ValueError,ArithmeticError):
-            dims = (None,None)
-        for field,value in zip(('D','d'),dims):
+            dims = (None,)*len(self.page.diameters)
+        for field,value in zip(self.page.diameters,dims):
             self.fields[field].set(number(value))
 
 
