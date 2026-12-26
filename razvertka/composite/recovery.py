@@ -3,7 +3,7 @@ from pathlib import Path
 
 from .files import inspect_path, lock, require
 from .inspect import _read
-from .journal import Journal, journal_path, pending
+from .journal import Journal, has_marker, journal_path, pending
 from .model import Outcome
 from .records import load, match
 
@@ -37,8 +37,12 @@ def rollback(backend, journal: Journal) -> Outcome:
         root = load(snapshot['root'])
         children = {r: load(v) for r, v in snapshot['children'].items()}
         match(root, children)
+        def verify_owner(role, path):
+            value = backend.closed_envelope(role, path)
+            _check_member(journal, root, children, role, value)
+
         backend.discard(journal.files)
-        journal.restore_files()
+        journal.restore_files(verify_owner=verify_owner)
         restored = readback(backend, journal, root, children, repair=repair)
         require(restored.serializable() == snapshot,
                 'Файлы восстановлены, но исходная модель не подтверждена.', 'RECOVERY_REQUIRED')
@@ -188,6 +192,8 @@ def resume(backend, folder: Path, confirm) -> Outcome | None:
     path = journal_path(folder)
     try:
         # The normal path (including unrelated models) must not create a lock file.
+        if not has_marker(folder):
+            return None
         inspect_path(folder, directory=True)
         if inspect_path(path, missing=True) is None:
             return None

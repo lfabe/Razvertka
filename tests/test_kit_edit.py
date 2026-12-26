@@ -87,6 +87,8 @@ class EditTests(unittest.TestCase):
     def test_unchanged_roundoff(self):
         result = edit(self.backend, self.middle, dict(self.middle.actual, B2=90.+1e-12))
         self.assertEqual((result.code, result.revision, result.backup), ('UNCHANGED', 1, None))
+        self.assertEqual(self.backend.active_role, 'middle')
+        self.assertIn('joints', self.backend.calls)
         self.assertFalse(self.middle.backup.exists())
         self.assertFalse(self.backend.saves)
 
@@ -170,6 +172,35 @@ class EditTests(unittest.TestCase):
         result = edit(self.backend, before, dict(before.actual))
         self.assertEqual(result.code, 'UPDATED')
         self.assertFalse(self.backend.rebuilt)
+        self.assertFalse(self.root().movements)
+
+    def test_unchanged_still_checks_the_joint_and_preserves_the_initiating_tab(self):
+        b = self.backend
+        def fail():
+            raise KitError('PENETRATION', 'Проверьте стык.')
+        b.hooks['joints'] = fail
+        with self.assertRaises(KitError) as issue:
+            edit(b, self.middle, dict(self.middle.actual))
+        self.assertEqual(issue.exception.code, 'PENETRATION')
+        self.assertEqual(b.active_role, 'middle')
+        self.assertFalse(self.middle.backup.exists())
+        self.assertFalse(b.saves)
+
+    def test_submillimetre_penetration_is_an_explicit_assembly_change(self):
+        from dataclasses import replace
+        from razvertka.composite.inspect import validate_change
+        b = self.backend
+        pose = b.poses['left']
+        n = Duck().prepare(nominal()).joints[0].normal
+        b.poses['left'] = replace(pose, origin=tuple(c+.0005*d for c,d in zip(pose.origin, n)))
+        b.active_role = 'right'
+        member = capture(b, Duck())
+        with self.assertRaises(KitError) as error:
+            validate_change(member, {'B3':42.})
+        self.assertEqual(error.exception.code, 'SYNC_REQUIRED')
+        assembly = self.root()
+        self.assertEqual(assembly.movements, ('left',))
+        self.assertEqual(edit(b, assembly, dict(assembly.actual)).code, 'UPDATED')
         self.assertFalse(self.root().movements)
 
     def test_keep_foreign_error(self):

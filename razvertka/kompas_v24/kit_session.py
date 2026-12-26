@@ -21,6 +21,13 @@ def _kind(role):
     return ASSEMBLY if role == 'root' else PART
 
 
+def _require_saved(documents):
+    names = [str(d.PathName) for d in documents if d.Changed]
+    if names:
+        raise SessionError('UNSAVED', 'Сохраните изменённые документы вручную и повторите команду.\n'
+                           + '\n'.join(names))
+
+
 def _ready(doc):
     api = update.WindowsCom()
     native = api.query(doc, "IKompasDocument3D")
@@ -203,7 +210,7 @@ class KitSession:
         record = None
         if not fresh:
             if self._exclusive:
-                _require(not doc.Changed, "UNSAVED")
+                _require_saved((doc,))
             if self._read is None:
                 _require(active and role != 'root' and self._active is _ENTRY, "UNVERIFIED_LINK")
             else:
@@ -333,7 +340,7 @@ class KitSession:
         self.assert_bound(handle)
         _require(self._exclusive and handle.role in self._records, "UNVERIFIED_LINK")
         record = self._membership(handle)
-        _require(not handle.document.Changed, "UNSAVED")
+        _require_saved((handle.document,))
         self._close_bound(handle, record)
 
     def begin_mutation(self, h, expected):
@@ -421,11 +428,12 @@ class KitSession:
         _require(self._folder is None or self._folder == folder)
         if self._request.mode == 'edit':
             _require(isinstance(self._active, Handle), "UNVERIFIED_LINK")
+        _require_saved(h.document for h in self._handles.values())
         for h in self._handles.values():
             self._check_doc(h, active=h is self._active)
             _ready(h.document)
             _require(self._membership(h) == self._records.get(h.role), "UNVERIFIED_LINK")
-            _require(not h.document.Changed, "UNSAVED")
+            _require_saved((h.document,))
         self._current()
 
     @contextmanager

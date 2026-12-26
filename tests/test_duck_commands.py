@@ -146,6 +146,31 @@ class DuckCommands(unittest.TestCase):
             self.assertEqual(self.execute().code, 'CANCELLED')
         self.assertEqual(self.ask.call_args.args[1].pages[0].key, cone.key)
 
+    def test_v1_route_does_not_restrict_folders_without_a_journal(self):
+        from razvertka.composite.commands import route_edit
+        from razvertka.composite.model import KitError
+        self.doc.DocumentType = 4
+        self.doc.PathName = r'\\server\share\part.m3d'
+        self.read.return_value = None
+        with patch.object(Path, 'is_dir', return_value=True), \
+                patch.object(Path, 'lstat', side_effect=FileNotFoundError):
+            self.assertIsNone(route_edit(self.session, self.catalog, self.ask))
+        self.read.assert_called_once()
+        with patch.object(Path, 'is_dir', return_value=True), patch.object(Path, 'lstat'), \
+                self.assertRaises(KitError):
+            route_edit(self.session, self.catalog, self.ask)
+        self.read.assert_called_once()
+
+    def test_session_diagnostics_for_kit_failures(self):
+        from razvertka.kompas_v24.session import SessionError
+        self.existing()
+        for reason in ('UNSAVED', 'UNVERIFIED_LINK'):
+            self.session._check.side_effect = SessionError(reason)
+            result = self.execute()
+            self.assertEqual(result.code, reason)
+            self.assertNotIn('подтвердить сеанс', result.message)
+        self.assertFalse(self.backend.saves)
+
     def test_document_changed_after_destination_confirmation(self):
         from razvertka.kompas_v24.session import SessionError
         def answer(kind, payload):

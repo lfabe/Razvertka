@@ -330,6 +330,31 @@ class KitBackend:
         require(kit._app.Documents.Count == len(kit._passive) and kit._closed_paths == files,
                 'Остались открытые документы.', 'BUSY')
 
+    def closed_envelope(self, role, path):
+        """Check the saved file, independent of the window originally used to save it."""
+        kit = self.session
+        kit._transition()
+        require(kit._exclusive and kit._request.mode == 'edit' and not kit._handles
+                and kit._closed_paths.get(role) == path and kit._folder == path.parent
+                and kit._app.Documents.Count == len(kit._passive),
+                f'Не подтверждён закрытый документ {path}.', 'UNVERIFIED_LINK')
+        inspect_path(path)
+        doc = kit._app.Documents.Open(str(path), True, False)
+        # A partial save has mixed revisions. The caller validates against the
+        # journal, never against the currently registered homogeneous set.
+        h = kit._register(role, doc, path, active=True, fresh=True)
+        original = kit._records.copy()
+        try:
+            require(not doc.Changed and doc.DocumentFrames.Count == 1,
+                    f'Не удалось проверить сохранённый файл {path}.', 'UNSAVED')
+            return kit._read(doc)
+        finally:
+            h.assert_current()
+            require(not doc.Changed and doc.DocumentFrames.Count == 1,
+                    f'Проверьте правки в {path}.', 'UNSAVED')
+            kit._close_bound(h, original.get(role))
+            kit._records = original
+
     def open_edit(self, role, value):
         kit = self.session
         require(kit._records[role] == value, 'Изменилась запись звена.', 'UNVERIFIED_LINK')

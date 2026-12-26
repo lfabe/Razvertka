@@ -139,6 +139,15 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.hashes(), self.initial)
 
     def test_foreign_owner_is_not_overwritten_even_if_hash_was_acknowledged(self):
+        self.substitute_left()
+        self.crash('close:left', 'left')
+        hashes = self.hashes()
+        out = resume(self.restarted, self.folder, lambda _: True)
+        self.assertEqual(out.code, 'RECOVERY_REQUIRED')
+        self.assertEqual(self.hashes(), hashes)
+        self.assertNotIn('discard', self.restarted.calls)
+
+    def substitute_left(self):
         from dataclasses import replace
         from uuid import uuid4
         from razvertka.composite.records import dump
@@ -147,12 +156,40 @@ class RecoveryTests(unittest.TestCase):
             forged = replace(b.records['left'], parent=str(uuid4()))
             self.files['left'].write_text(dump(forged), encoding='utf-8')
         b.hooks['written:left'] = substitute
-        self.crash('close:left', 'left')
+
+    def test_closed_substitute_never_replaced_from_another_tab(self):
+        self.substitute_left()
+        self.crash('close:middle', 'right')
         hashes = self.hashes()
         out = resume(self.restarted, self.folder, lambda _: True)
         self.assertEqual(out.code, 'RECOVERY_REQUIRED')
         self.assertEqual(self.hashes(), hashes)
-        self.assertNotIn('discard', self.restarted.calls)
+        self.assertIn(str(self.files['left']), ' '.join(out.warnings))
+        self.assertIsNotNone(pending(self.folder))
+
+    def test_immediate_rollback_checks_closed_substitute(self):
+        self.substitute_left()
+        hashes = {}
+        self.backend.hooks['close:middle'] = lambda: hashes.update(self.hashes())
+        self.backend.fail = 'save:right'
+        out = edit(self.backend, self.before, dict(self.before.actual, B2=42.))
+        self.assertEqual(out.code, 'RECOVERY_REQUIRED')
+        self.assertEqual(self.hashes(), hashes)
+        self.assertIsNotNone(pending(self.folder))
+
+    def test_verify_all_owners_before_any_replacement(self):
+        from dataclasses import replace
+        from uuid import uuid4
+        from razvertka.composite.records import dump
+        def swap_last():
+            wrong = replace(self.backend.records['right'], parent=str(uuid4()))
+            self.files['right'].write_text(dump(wrong), encoding='utf-8')
+        self.backend.hooks['written:right'] = swap_last
+        self.crash('close:right', 'left')
+        hashes = self.hashes()
+        result = resume(self.restarted, self.folder, lambda _: True)
+        self.assertEqual(result.code, 'RECOVERY_REQUIRED')
+        self.assertEqual(self.hashes(), hashes)
 
     def test_competing_change_during_confirmation(self):
         self.crash('close:left')

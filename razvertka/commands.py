@@ -33,6 +33,8 @@ SESSION_ERRORS = {
     "NOT_PART": "Выберите вкладку детали. В сборке изменить конус нельзя.",
     "NO_DOCUMENT": "Откройте деталь, созданную плагином «Развёртки с нахлёстом».",
     "READ_ONLY": "Деталь доступна только для чтения.",
+    "UNSAVED": "Сохраните изменённые документы комплекта вручную и повторите команду.",
+    "UNVERIFIED_LINK": "Проверьте принадлежность звеньев сборке и пути к исходным файлам.",
     "WRONG_PROCESS": "Не удалось подтвердить экземпляр КОМПАСа.",
     "WRONG_VERSION": "Для работы требуется КОМПАС‑3D v24.",
     "DOCUMENT_CHANGED": "Активный документ или путь изменился. Повторите команду на нужной вкладке.",
@@ -157,7 +159,8 @@ def execute(request, ask, report, catalog=None):
             report("CONNECTED")
             result = _command(session, request.mode, ask, registry)
     except SessionError as exc:
-        result = Result(exc.code, SESSION_ERRORS.get(exc.code, "Не удалось подтвердить сеанс КОМПАСа."), True)
+        result = Result(exc.code, exc.detail or SESSION_ERRORS.get(
+            exc.code, "Не удалось подтвердить сеанс КОМПАСа."), True)
     except (KitError, UpdateError, tree.GuardError, storage.StorageError, RecordError) as exc:
         result = Result(getattr(exc, "code", "INVALID_RECORD"), str(exc), True)
     except Exception as exc:

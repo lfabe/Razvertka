@@ -356,7 +356,7 @@ class Journal:
         self._write(phase='saved', saved=saved, intent=None)
 
     @_io
-    def restore_files(self) -> None:
+    def restore_files(self, *, verify_owner=None) -> None:
         self._current()
         _check(self.mode == 'edit', "Для нового комплекта нет исходных файлов.")
         if self.phase == 'restored':
@@ -365,6 +365,18 @@ class Journal:
         _check((self.backup/_ARCHIVE).read_bytes() == self._initial(),
                "Завершите подтверждение уже архивированной операции.")
         changed = self._verify(recovery=True)
+        # A stamp taken after Save can describe a replacement made during that
+        # call. The CAD layer checks every affected envelope before any write.
+        if verify_owner is not None:
+            for role in sorted(changed, key=lambda r: r == 'root'):
+                self._current()
+                stamp = self._state['saved'][role]
+                path = self.files[role]
+                _check(_stamp(path) == stamp, f"Файл изменился перед проверкой {path}")
+                verify_owner(role, path)
+                _check(_stamp(path) == stamp, f"Файл изменился при проверке {path}")
+            _check(set(self._verify(recovery=True)) == set(changed),
+                   "Комплект изменился при проверке принадлежности.")
         self._write(phase='restoring', intent=None)
         self._issued = None
         with ExitStack() as stack:
@@ -445,8 +457,20 @@ def journal_path(folder: Path) -> Path:
     return folder/_ACTIVE
 
 
+def has_marker(folder: Path) -> bool:
+    # Standalone models can live on network or redirected drives. A dangling
+    # link, a directory or an unreadable marker must still fail closed.
+    try:
+        journal_path(folder).lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 @_io
 def pending(folder: Path) -> Journal | None:
+    if not has_marker(folder):
+        return None
     inspect_path(folder, directory=True)
     path = journal_path(folder)
     if inspect_path(path, missing=True) is None:

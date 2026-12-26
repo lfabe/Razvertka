@@ -43,4 +43,6 @@ class Duck:
         import math
         length = layout.inputs['L3']
         points = ((0., 0., 0.), (length, 0., 0.), (0., length, 0.), (0., 0., length))
-        return any(math.dist(actual.point(p), expected.point(p)) > .001 for p in points)
+        # A displacement under the dimensional tolerance can still penetrate
+        # the adjacent shell. Ignore only the noise of a rigid transformation.
+        return any(math.dist(actual.point(p), expected.point(p)) > 1e-8 for p in points)

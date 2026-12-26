@@ -101,9 +101,9 @@ class FakeBackend:
                           str(uuid4()), files[m.role].name, 1, m.pose) for m in layout.members)
 
     def verify_joints(self, layout):
-        self.event('joints')
-        if hasattr(self, 'saved') or hasattr(self, 'entry'):
+        if 'root' in self.records:
             self.active_role = 'root'
+        self.event('joints')
         assert self.active_role == 'root'
         return ('ступенька',)
 
@@ -123,7 +123,7 @@ class FakeBackend:
 
     def confirm(self, role, path):
         self.event('confirm:'+role)
-        if hasattr(self, 'saved') or hasattr(self, 'entry'):
+        if role in self.records:
             self.active_role = role
         assert self.active_role == role and self.paths[role] == path
 
@@ -200,6 +200,11 @@ class FakeBackend:
     def discard(self, files):
         self.event('discard')
         self.active_role = None
+
+    def closed_envelope(self, role, path):
+        self.event('closed_envelope:'+role)
+        assert self.active_role is None and self.paths[role] == path
+        return load(path.read_text('utf-8'))
 
     def resume(self, files, origin, root, children):
         journal = pending(files['root'].parent)

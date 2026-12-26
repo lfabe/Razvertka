@@ -609,10 +609,15 @@ class KitSessionTests(unittest.TestCase):
 
     def test_neighbour_with_unsaved_changes_blocks_the_whole_operation(self):
         self.bind()
-        self.bind('middle').document.Changed = True
-        with self.assertRaisesRegex(SessionError, 'UNSAVED'):
+        neighbour = self.bind('middle').document
+        neighbour.Changed = True
+        self.doc.Changed = True
+        with self.assertRaisesRegex(SessionError, 'UNSAVED') as err:
             with self.kit.exclusive(self.folder):
                 self.fail()
+        self.assertIn(str(neighbour.PathName), str(err.exception))
+        self.assertIn(str(self.doc.PathName), str(err.exception))
+        self.assertIn('охраните', str(err.exception))
         self.assertEqual(self.app.access, [])
 
     def test_member_cannot_activate_another_during_local_undo(self):

@@ -18,9 +18,10 @@ class Launch:
 
 
 class SessionError(RuntimeError):
-    def __init__(self, code):
+    def __init__(self, code, detail=""):
         self.code = code
-        super().__init__(code)
+        self.detail = detail
+        super().__init__(f"{code} {detail}" if detail else code)
 
 
 class _Windows:

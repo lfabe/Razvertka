@@ -100,8 +100,14 @@ def edit(backend, before: KitSnapshot, inputs: dict) -> Outcome:
             'Сначала согласуйте соседние звенья в сборке.', 'SYNC_REQUIRED')
     def recheck():
         assert_fresh(before, capture(backend, before._element))
-        return (affected or before.conflicts or before.changes or before.moved(layout)
-                or not _same(before.root.inputs, layout.inputs))
+        if (affected or before.conflicts or before.changes or before.moved(layout)
+                or not _same(before.root.inputs, layout.inputs)):
+            return True
+        try:
+            backend.verify_joints(layout)
+        finally:
+            backend.confirm(before.origin, before.files[before.origin])
+        return False
 
     return commit_change(backend, before, lambda j: _apply(backend, before, layout, affected, j),
                          recheck=recheck, proposal=dict(inputs=dict(layout.inputs), rebuilt=sorted(affected)))
@@ -144,8 +150,9 @@ def commit_change(backend, before, apply, *, recheck, proposal) -> Outcome:
         if journal is None:
             if isinstance(failure, KitError):
                 raise
+            detail = getattr(failure, 'detail', '') or str(failure)
             raise KitError(getattr(failure, 'code', 'EDIT_FAILED'),
-                           f'Не удалось подготовить комплект к изменению. {failure}') from failure
+                           f'Не удалось подготовить комплект к изменению. {detail}') from failure
         if result and result.code == 'RECOVERY_REQUIRED':
             return replace(result, warnings=(*result.warnings, str(failure)))
         return unresolved(journal, failure)
