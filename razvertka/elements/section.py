@@ -73,6 +73,10 @@ def match_profile(expected, actual):
                                 and abs(seg.radius_at()-item.radius_at()) <= TOL
                                 and abs(seg.length()-item.length()) <= TOL):
                 continue
+            # Endpoints and length alone also match the opposite half-circle.
+            if (seg.arc and abs(seg.sweep)==math.pi
+                    and math.dist(seg.point(.5),item.point(.5)) > TOL):
+                continue
             for flip in (False,True):
                 pair = (item.end,item.start) if flip else (item.start,item.end)
                 if math.dist(seg.start,pair[0]) <= TOL and math.dist(seg.end,pair[1]) <= TOL:

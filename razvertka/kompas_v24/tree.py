@@ -211,6 +211,8 @@ def _inspect(doc, roles, record):
             # On a change of n we still have the previous stored dimensions.
             # Check the measured corner count independently of those values.
             bend_count = count(len(bends)-2)+2
+        elif record.element == "shaped.flatoval":
+            bend_count = 4
         else:
             _require(record.element == "shaped.rect", "Неизвестное сечение патрубка.")
             bend_count = 6

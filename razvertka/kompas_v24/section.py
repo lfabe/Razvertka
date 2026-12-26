@@ -20,7 +20,19 @@ def _read_edge(edge):
     if not (abs(center[2]) <= TOL and curve.Radius > TOL and
             all(abs(math.dist(point,center)-curve.Radius) <= TOL for point in (start,end))):
         raise ValueError('Проверьте окружности профиля.')
-    return Piece(start[:2],end[:2],center[:2],edge.GetLength(1)/curve.Radius)
+    length = edge.GetLength(1)
+    angle = length/curve.Radius
+    # The comparison allows both a length error and a radius error. Include
+    # every arc that can match a semicircle within those two tolerances.
+    if abs(angle-math.pi)*math.dist(start[:2],center[:2]) <= (1.+math.pi)*TOL:
+        # Recover the side of a half circle regardless of the edge traversal.
+        mid = coords(curve.GetPoint((curve.ParamMin+curve.ParamMax)/2))
+        for sweep in (angle,-angle):
+            piece = Piece(start[:2],end[:2],center[:2],sweep)
+            if math.dist((*piece.point(.5),0.),mid)<=TOL:
+                return piece
+        raise ValueError('Проверьте середину полуокружности профиля.')
+    return Piece(start[:2],end[:2],center[:2],angle)
 
 
 def read_model(snapshot, decode):
@@ -58,7 +70,7 @@ def _items(com, geo):
             a,b = (obj.X1,obj.Y1),(obj.X2,obj.Y2)
             if interface=='IArc':
                 angle = (obj.Angle1-obj.Angle2 if obj.Direction else obj.Angle2-obj.Angle1)%360
-                piece = Piece(a,b,(obj.Xc,obj.Yc),math.radians(angle))
+                piece = Piece(a,b,(obj.Xc,obj.Yc),math.radians(-angle if obj.Direction else angle))
             else:
                 piece = Piece(a,b)
             result.append((piece,obj))

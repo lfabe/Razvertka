@@ -132,6 +132,16 @@ class TreeTests(unittest.TestCase):
         api.writes.clear()
         self.reject(api,'UNVERIFIED_TREE')
 
+    def test_flatoval_needs_two_ends_and_two_jog_arcs(self):
+        api,shell = self.section_sample('shaped.flatoval',4)
+        self.assertEqual(api.check().foreign,())
+        shell.nested.pop()
+        api.writes.clear()
+        self.reject(api,'UNVERIFIED_TREE')
+        api,_ = self.section_sample('shaped.flatoval',6)
+        api.writes.clear()
+        self.reject(api,'UNVERIFIED_TREE')
+
     def test_measured_polygon_counts_include_the_jog(self):
         for bends in (6,8,10,26,66):
             api,shell = self.section_sample('shaped.polygon',bends)
