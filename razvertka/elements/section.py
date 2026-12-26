@@ -56,3 +56,54 @@ def lap_ledge(x, y, thickness, width):
     return (Piece(a,b,(x+2*s, a[1]),-angle),
             Piece(b,c,(x-2*s, y),angle),
             Piece(c,(x+s,y+width)))
+
+
+def match_profile(expected, actual):
+    """Pair each known piece to a single sketch item and preserve its original direction."""
+    if len(expected) != len(actual):
+        raise ValueError('Изменилось число участков профиля.')
+    remaining = dict(enumerate(actual))
+    order = []
+    for seg in expected:
+        matches = []
+        for index, item in remaining.items():
+            if seg.arc != item.arc:
+                continue
+            if seg.arc and not (math.dist(seg.center, item.center) <= TOL
+                                and abs(seg.radius_at()-item.radius_at()) <= TOL
+                                and abs(seg.length()-item.length()) <= TOL):
+                continue
+            for flip in (False,True):
+                pair = (item.end,item.start) if flip else (item.start,item.end)
+                if math.dist(seg.start,pair[0]) <= TOL and math.dist(seg.end,pair[1]) <= TOL:
+                    matches.append((index, flip))
+        if len(matches) != 1:
+            raise ValueError('Не удалось сопоставить прямые и дуги профиля. Проверьте переход у шва.')
+        order.append(matches[0])
+        remaining.pop(matches[0][0])
+    return order
+
+
+def read_plane(lines, *, top, stock, left, right):
+    """Return the actual height at left and signed incline of an oversize cut in ZX."""
+    from .cylinder_02.reader import check_contour
+
+    if len(lines)!=4 or not math.isfinite(stock) or stock<=0:
+        raise ValueError('Проверьте длину заготовки и эскизы срезов.')
+    points = [p for edge in lines for p in edge]
+    if not all(abs(y)<=TOL and math.isfinite(x) and math.isfinite(z) for x,y,z in points):
+        raise ValueError('Срез выходит из плоскости ZX.')
+    a,b = min(x for x,y,z in points), max(x for x,y,z in points)
+    if a>=left or b<=right:
+        raise ValueError('Эскиз среза не перекрывает всю стенку с учётом нахлёста.')
+    cutting, outside = (max,min) if top else (min,max)
+    za,zb = (cutting(z for x,y,z in points if abs(x-limit)<=TOL) for limit in (a,b))
+    close = outside(z for x,y,z in points)
+    if (top and close>=min(0.,za,zb)) or (not top and close<=max(stock,za,zb)):
+        raise ValueError('Проверьте замыкающую сторону эскиза среза.')
+    check_contour(lines, [(a,0.,za),(b,0.,zb),(b,0.,close),(a,0.,close)])
+    slope = (zb-za)/(b-a)
+    z = za+(left-a)*slope
+    if not all(TOL<h<stock-TOL for h in (z,z+(right-left)*slope)):
+        raise ValueError('Плоскость среза выходит за пределы заготовки.')
+    return z, math.degrees(math.atan(-slope if top else slope))

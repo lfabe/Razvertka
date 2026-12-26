@@ -83,7 +83,7 @@ def trim(com, context, part, p, roles):
 
 
 def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *,
-              allow_horizontal=False, original_points=None):
+              allow_horizontal=False, original_points=None, depth=None):
     q = com.query
     container = q(part, "IModelContainer")
     if not context.before:
@@ -107,7 +107,7 @@ def apply_cut(com, context, part, p, roles, prefix, plane, contour, name, *,
         cut = q(roles[prefix+"Cut"], "ICutExtrusion")
     for side in (True, False):
         cut.SetExtrusionType(side, 0)
-        cut.SetDepth(side, p.diameter + p.thickness)
+        cut.SetDepth(side, p.diameter + p.thickness if depth is None else depth)
     checked(cut.Update() and cut.Valid and not q(cut, "IFeature7").ObjectError, name)
 
 
@@ -195,6 +195,12 @@ def build_trimmed(context, p, roles, trim_shell, verify_folded, verify_flat, pro
         change_shell(com, context, p, roles, unfold)
     session.assert_current()
     trim_shell(com, context, part, p, roles)
+    return finish_trimmed(com, context, doc, native, part, unfold, roles, p, verify_folded, verify_flat)
+
+
+def finish_trimmed(com, context, doc, native, part, unfold, roles, p, verify_folded, verify_flat,
+                   *, view=None):
+    session = context.session
     if context.before:
         rebuild_and_inspect(session, context.before.record)
     fixed = verify_folded(com, part, roles, p)
@@ -203,14 +209,14 @@ def build_trimmed(context, p, roles, trim_shell, verify_folded, verify_flat, pro
     for cycle in range(2):
         session.assert_current()
         unfold.Unfold = True
-        checked(unfold.Unfold, "Разгибание цилиндра с косым срезом")
+        checked(unfold.Unfold, "Разгибание обечайки со срезами")
         verify_flat(com, part, p)
         if cycle == 0 or not context.flat:
             unfold.Unfold = False
-            checked(not unfold.Unfold, "Возврат к цилиндру")
+            checked(not unfold.Unfold, "Возврат к свёрнутой обечайке")
             check_bodies(com, roles["shell"])
     if context.before:
         rebuild_and_inspect(session, context.before.record)
     else:
-        com.fit(doc, native, context.flat, p)
+        com.fit(doc, native, context.flat, p if view is None else view)
     return roles

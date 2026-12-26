@@ -8,6 +8,7 @@ from ruled_lap_v24 import WindowsCom
 
 
 SHELL_TYPES = dict(profile=5, shell=545)
+SECTION_TYPES = dict(SHELL_TYPES, baseSketch=5, baseCut=26, topSketch=5, topCut=26)
 OBLIQUE_TYPES = dict(SHELL_TYPES, slopeSketch=5, slopeCut=26)
 RIDGE_TYPES = dict(SHELL_TYPES, ridgeSketch=5, ridgeCut=26)
 DOUBLE_TYPES = dict(OBLIQUE_TYPES, lowerPlane=15, lowerSketch=5, lowerCut=26)
@@ -93,7 +94,7 @@ def _items(value):
 
 def _role_types(record):
     # Use the validated element schema, never the list of surviving COM links.
-    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES,
+    for schema in (SHELL_TYPES, OBLIQUE_TYPES, DOUBLE_TYPES, RIDGE_TYPES, INCLINED_TYPES, SECTION_TYPES,
                    TYPES, APEX_TYPES, CONE_SECTION_TYPES, TILTED_CONE_TYPES, ECCENTRIC_TYPES):
         if record.features.keys() == schema.keys():
             return schema
@@ -204,6 +205,9 @@ def _inspect(doc, roles, record):
     unfolds = {k for k in root if objects[k][0] == UNFOLD}
     state_ok = not flat if "tip" in required else params.IsCreated
     bend_count = 5 if required is ECCENTRIC_TYPES else 4
+    if required is SECTION_TYPES:
+        _require(record.element == "shaped.rect", "Неизвестное сечение патрубка.")
+        bend_count = 6
     _require(len(bends) == bend_count and len(unfolds) == int(flat) and state_ok,
              "Не подтверждены сгибы или состояние развёртки.")
     _require(own <= inventory and {origin, *ids.values()} <= root and
@@ -221,6 +225,8 @@ def _inspect(doc, roles, record):
         expected[ids["axisPlane"]] = {defaults[1], defaults[72]}
         expected[ids["profile"]] = {origin, ids["axisPlane"]}
     sketches = {"profile": (4, 12)}
+    if required is SECTION_TYPES:
+        sketches["profile"] = (12, 30)  # Six lines, four corners and a two-arc jog.
     if "tip" in required:
         expected[ids["tipSketch"]] = {origin, defaults[2]}
         expected[ids["tip"]] = {ids["tipSketch"], defaults[73]}

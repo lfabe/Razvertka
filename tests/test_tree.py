@@ -91,6 +91,43 @@ class Cone:
 
 
 class TreeTests(unittest.TestCase):
+    def test_rectangular_profile_needs_six_bends_and_both_cuts(self):
+        from dataclasses import replace
+        api = Cone()
+        part = api.part
+        profile, shell = api.roles['profile'], api.roles['shell']
+        api.record = replace(api.record,element='shaped.rect',features=dict.fromkeys(tree.SECTION_TYPES))
+        api.roles = dict(profile=profile,shell=shell)
+        for item in (profile,shell,*api.system.values()):
+            item.children[:] = [o for o in item.children
+                                if o in (profile,shell,*api.system.values(),*shell.nested)]
+        part.nested[:] = [api.system[4],profile,shell]
+        api.objects = [*api.system.values(),profile,shell,*shell.nested]
+        for _ in range(2):
+            bend = Object(api,540,Part=part)
+            bend.parents.append(shell)
+            shell.children.append(bend)
+            shell.nested.append(bend)
+            api.objects.append(bend)
+        for prefix in ('base','top'):
+            sketch = Object(api,5,Part=part)
+            cut = Object(api,26,Part=part,Sketch=sketch,Cut=False,Direction=2)
+            for node,parent in ((sketch,api.system[4]),(sketch,api.system[2]),(cut,sketch)):
+                node.parents.append(parent)
+                parent.children.append(node)
+            api.roles[prefix+'Sketch'],api.roles[prefix+'Cut']=sketch,cut
+            part.nested.extend([sketch,cut])
+            api.objects.extend([sketch,cut])
+        for role,n,m in (('profile',12,30),('baseSketch',4,8),('topSketch',4,8)):
+            for kind in [7]*n+[8]*m:
+                obj = Object(api,kind,Part=part)
+                obj.Owner = api.roles[role]
+                api.objects.append(obj)
+        self.assertEqual(api.check().foreign,())
+        shell.nested.pop()
+        api.writes.clear()
+        self.reject(api,'UNVERIFIED_TREE')
+
     def test_eccentric_profiles_and_five_bends(self):
         from dataclasses import replace
         api = Cone()

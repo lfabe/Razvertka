@@ -48,10 +48,15 @@ def create_shell(com, part, container, p, plane=None):
         plane = part.DefaultObject(1)
     sketch = sketch_profile(com, q(part, "IModelContainer"), plane,
                             sketch_arcs(p.profile()), "Профиль цилиндра")
+    return ruled_body(com, container, p, sketch, "Цилиндр с нахлёстом")
+
+
+def ruled_body(com, container, p, sketch, title):
+    q = com.query
     body = q(container.SheetMetalRuledShells.Add(), "ISheetMetalBody")
     shell = q(body, "ISheetMetalRuledShell")
     model = q(body, "IModelObject")
-    model.Name = "Цилиндр с нахлёстом"
+    model.Name = title
     body.Sketch = sketch
     body.OperationResult = 1
     body.Thickness, body.ThicknessDirection = p.thickness, True
@@ -61,14 +66,14 @@ def create_shell(com, part, container, p, plane=None):
     shell.SetDraftValue(True, 0.)
     shell.SetDraftOutward(True, True)
     shell.KeepRadius = False
-    checked(model.Update(), "Построение цилиндрической обечайки")
+    checked(model.Update(), "Построение листовой обечайки")
     return {"profile": q(sketch, "IModelObject"), "shell": model}
 
 
 def fold_shell(context, unfold):
     if unfold.Unfold:
         unfold.Unfold = False
-        checked(not unfold.Unfold, "Сворачивание цилиндра")
+        checked(not unfold.Unfold, "Сворачивание обечайки")
         context.mark()
 
 
@@ -78,12 +83,16 @@ def change_shell(com, context, p, roles, unfold):
         update_arcs(com, geo, p.profile(), context.mark)
     # Even for a revision-only change, EndEdit anchors the undo group.
     context.mark()
+    update_stock(com, context, p, roles)
+
+
+def update_stock(com, context, p, roles):
     context.session.assert_current()
     body = com.query(roles["shell"], "ISheetMetalBody")
     if abs(body.Depth(True)-p.stock) > 1e-9 or abs(body.Thickness-p.thickness) > 1e-9:
         body.SetDepth(True, p.stock)
         body.Thickness = p.thickness
-        checked(roles["shell"].Update(), "Изменение обечайки цилиндра")
+        checked(roles["shell"].Update(), "Изменение листовой обечайки")
 
 
 def build(context, p, roles):
