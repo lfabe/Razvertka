@@ -14,12 +14,13 @@ from .geometry import ForkPiece,taper
 
 SEAMS = {'left':'B1','right':'B2'}
 TITLES = {'left':'Левое звено','right':'Правое звено'}
+AXIAL_TITLES = {'central':'Центральный патрубок','inclined':'Наклонный патрубок'}
 
 
 class Leg(SectionAdapter):
     key = 'tee.04.leg'
     member_only = True
-    member_titles = TITLES
+    member_titles = {**TITLES,**AXIAL_TITLES}
     role_types = TILTED_CONE_TYPES
     title = 'Коническое звено тройника'
     dimensions = ('D','d','H','C1','C2','X','B','s','L')
@@ -69,27 +70,51 @@ def measured_piece(m):
     return Leg().prepare(dict(fields,basis=m.basis)).geometry
 
 
-class Tee4(RoundKit):
-    key = 'tee.04'
-    title = 'Тройник тип 4'
+class ForkKit(RoundKit):
     group = 'Тройники'
     algorithm = 1
     seam_rotates_member = True
+
+    def suffixes(self,inputs=None):
+        return {k:v.lower() for k,v in self.titles.items()}
+
+    def editable_fields(self,role,inputs=None):
+        if role=='root':
+            return ('basis',*self.fields)
+        if role not in self.seams:
+            raise KitError('UNVERIFIED_LINK','Неизвестная часть тройника.',role)
+        return (self.seams[role],)
+
+    def plan_change(self,inputs,measurements):
+        layout = self.prepare(inputs)
+        result = []
+        for m in layout.members:
+            old = measurements[m.role]
+            try:
+                # Use the same lower and upper allowances as cone_03.model.build.
+                # Check both sheets before the first one can be saved.
+                original = replace(measured_piece(old),shift=old.shift)
+                if type(old.stock) not in (float,int) or not math.isfinite(old.stock):
+                    raise ValueError('Не определена длина обечайки.')
+                target = Leg().prepare(dict(m.inputs)).geometry
+                replace(target,shift=old.shift,extra=old.stock-original.stock)
+            except (ValueError,ArithmeticError) as exc:
+                raise KitError('INVALID_INPUT',f'{self.titles[m.role]}. {exc}',m.role) from exc
+            pose = replace(m.pose,origin=m.pose.point((0.,0.,-old.shift)))
+            result.append(replace(m,pose=pose))
+        return replace(layout,members=tuple(result))
+
+
+class Tee4(ForkKit):
+    key = 'tee.04'
+    title = 'Тройник тип 4'
+    titles = TITLES
+    seams = SEAMS
     fields = ('D','d','Lp','Ar','s','L','B1','B2')
 
     def form(self,measurement=None):
         from .form import ForkForm
         return ForkForm(self,measurement)
-
-    def suffixes(self,inputs=None):
-        return {k:v.lower() for k,v in TITLES.items()}
-
-    def editable_fields(self,role,inputs=None):
-        if role=='root':
-            return ('basis',*self.fields)
-        if role not in SEAMS:
-            raise KitError('UNVERIFIED_LINK','Неизвестная часть тройника.',role)
-        return (SEAMS[role],)
 
     def prepare(self,inputs):
         v = parameters(inputs,self.fields)
@@ -110,25 +135,6 @@ class Tee4(RoundKit):
             members.append(Member(role,Leg.key,data,pose))
         joint = Joint('left','right',(0.,0.,0.),(1.,0.,0.))
         return Layout(self.key,v,tuple(members),(joint,))
-
-    def plan_change(self,inputs,measurements):
-        layout = self.prepare(inputs)
-        result = []
-        for m in layout.members:
-            old = measurements[m.role]
-            try:
-                # Use the same lower and upper allowances as cone_03.model.build.
-                # Check both sheets before the first one can be saved.
-                original = replace(measured_piece(old),shift=old.shift)
-                if type(old.stock) not in (float,int) or not math.isfinite(old.stock):
-                    raise ValueError('Не определена длина обечайки.')
-                target = Leg().prepare(dict(m.inputs)).geometry
-                replace(target,shift=old.shift,extra=old.stock-original.stock)
-            except (ValueError,ArithmeticError) as exc:
-                raise KitError('INVALID_INPUT',f'{TITLES[m.role]}. {exc}',m.role) from exc
-            pose = replace(m.pose,origin=m.pose.point((0.,0.,-old.shift)))
-            result.append(replace(m,pose=pose))
-        return replace(layout,members=tuple(result))
 
     def recover(self,measured,basis):
         if measured.keys()!=SEAMS.keys() or basis not in ('inner','outer'):
