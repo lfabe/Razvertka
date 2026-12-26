@@ -3,6 +3,9 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from uuid import uuid4
 
+from razvertka.catalog import application_catalog
+from razvertka.composite.model import KitError
+
 from .duck_acceptance import LEGACY, _hash, _near
 from .duck_d05 import _files, _hashes
 from .duck_forms import measure as measure_duck
@@ -27,11 +30,17 @@ def verify(report):
     for key,row in report['parts'].items():
         require(row['key']==row['old_key']==key and _hash(row['old_hash'])
                 and row['old_hash']==row['copy_hash'] and row['solid'] is True
-                and row['flat']==(key!='cone.01') and _near(row['after'],7.)
+                and row['flat']==(key!='cone.01') and _near(row.get('before'),6.) and _near(row['after'],7.)
                 and row['created']==1 and row['edited']==row['reopened']==2,
                 f'Не подтверждена деталь {key}')
+    registry = application_catalog()
     for key,n in OLD_KITS.items():
         row = report['kits'][key]
+        try:
+            require(isinstance(row.get('actual'),dict) and len(registry.get(key).prepare(row['actual']).members)==n,
+                    f'Не подтверждены размеры сборки {key}')
+        except KitError as exc:
+            raise ValueError(f'Неверные размеры сборки {key}') from exc
         require(row['count']==row['unfolded']==n and row['links'] and row['unchanged']
                 and len(row['errors'])==n-1 and all(_near(e,0.) for e in row['errors']),
                 f'Не подтверждена сборка {key}')
