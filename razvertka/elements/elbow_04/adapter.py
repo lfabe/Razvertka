@@ -122,11 +122,11 @@ class Diffuser(RoundKit):
                 try:
                     original = _cone(m)
                     p = Cone6().prepare(dict(member.inputs)).geometry
-                    replace(p,shift=m.shift,extra=m.stock-original.stock)
+                    stock = replace(p,shift=m.shift,extra=m.stock-original.stock)
                 except (ValueError,ArithmeticError) as exc:
                     label = self.suffixes(layout.inputs)[member.role]
                     raise KitError('INVALID_INPUT',f'{label.capitalize()}. {exc}',member.role) from exc
                 pose = replace(member.pose,origin=member.pose.point((0.,0.,-m.shift)))
-                member = replace(member,pose=pose)
+                member = replace(member,pose=pose,extra=stock.extra)
             members.append(member)
         return replace(layout,members=tuple(members))

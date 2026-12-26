@@ -32,9 +32,9 @@ def profiles(params,actual):
     return pair(False),pair(True)
 
 
-def verify_assembly(api,parts,layout,actual):
+def verify_assembly(view,parts,layout,actual):
     params = check_positions(layout,actual)
-    errors = {r:verify_piece(api,parts[r],p,r) for r,p in params.items()}
+    errors = {r:verify_piece(view,parts[r],p,r) for r,p in params.items()}
     outer,inner = profiles(params,actual)
     joint, = layout.joints
     for outside,inside in zip(outer,inner):

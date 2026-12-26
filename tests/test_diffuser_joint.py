@@ -1,9 +1,12 @@
 """Verify the complete mating ellipse and the generated end profiles."""
 from dataclasses import replace
 from math import cos,dist,hypot,sin,sumprod,tau
+from types import SimpleNamespace
 from unittest import TestCase
+from unittest.mock import patch
 
 from razvertka.composite.model import KitError
+from razvertka.elements.elbow_04 import joint
 from razvertka.elements.elbow_04.geometry import solve
 from razvertka.elements.elbow_04.joint import check_positions,ellipse,profiles,steps
 from .diffuser_cases import diffuser,resized
@@ -11,6 +14,63 @@ from .test_diffuser import geometry
 
 
 class ActualJoint(TestCase):
+    def test_only_the_recorded_sheet_cut_may_touch_a_cap(self):
+        layout = solve(diffuser())
+        m = layout.members[1]
+        body = SimpleNamespace(IsSolid=True,Reference=1)
+        part = SimpleNamespace(FileName='sector01.m3d')
+        api = SimpleNamespace(query=lambda o,interface:o)
+        def object_id(owner,scope):
+            self.assertIs(scope,part)
+            return owner.key
+        ids = SimpleNamespace(GetObjectId=object_id)
+        def face(kind,key='',side=0):
+            return SimpleNamespace(Body=body,Owner=SimpleNamespace(ModelObjectType=kind,key=key),
+                                   IsCone=kind==545,IsPlanar=kind==26,
+                                   GetPoint=lambda u,v:(0.,0.,side),GetNormal=lambda u,v:(0.,0.,side))
+        faces = [face(545) for _ in range(8)]
+        faces += [face(26,side=i) for i in (-1,1) for _ in range(4)]
+        own,foreign = face(78,'lap'),face(78,'notch')
+        own.IsConnectedWith = lambda cap:True
+        foreign.IsConnectedWith = lambda cap:False
+        faces.extend((own,foreign))
+        p = SimpleNamespace(face_side=lambda pt,n:n[2]>0)
+        def check(key):
+            def source(role,path):
+                self.assertEqual((role,str(path)),(m.role,part.FileName))
+                return SimpleNamespace(record=SimpleNamespace(features={'cut':key}))
+            handle = SimpleNamespace(owner=SimpleNamespace(source=source))
+            view = SimpleNamespace(api=api,ids=ids,h=handle)
+            return joint.cone_caps(view,part,m,layout,m.pose,p)
+        with (patch('razvertka.kompas_v24.assembly.model_objects',return_value=faces),
+              patch.object(joint,'coords',side_effect=lambda xyz:xyz),
+              patch('razvertka.kompas_v24.assembly._ends',return_value={})):
+            self.assertEqual(check('lap'),({},{}))
+            with self.assertRaises(KitError):
+                check('lost')
+            # A shallow notch can leave all eight cap faces and every sample intact.
+            foreign.IsConnectedWith = lambda cap:cap is faces[13]
+            with self.assertRaisesRegex(KitError,'торец'):
+                check('lap')
+
+    def test_measured_upper_stock_drives_profile_selection_after_resize(self):
+        from razvertka.composite.inspect import validate_change
+        from .test_diffuser_reader import capture
+
+        snap = capture(diffuser(),'root')
+        snap.measurements['sector03'].stock += 1.
+        layout = validate_change(snap,diffuser(d=38.3))
+        actual = {m.role:m for m in layout.members}
+        plain = geometry(actual['sector03'])
+        built = replace(plain,extra=1.)
+        self.assertEqual((plain.shell.q,built.shell.q),(.35,.5))
+        checked = check_positions(layout,actual)['sector03']
+        self.assertAlmostEqual(checked.stock,built.stock)
+        self.assertEqual(checked.shell.q,built.shell.q)
+        for upper in (False,True):
+            for a,b in zip(profiles(built,upper),profiles(checked,upper),strict=True):
+                self.assertLess(dist(a,b),1e-8)
+
     def test_ellipses_include_the_taper_and_both_wall_offsets(self):
         for v in (diffuser(1),diffuser(2),diffuser(),resized(),diffuser(C=170.,R=390.)):
             layout = solve(v)

@@ -3,6 +3,7 @@ from dataclasses import replace
 import math
 from types import SimpleNamespace as Obj
 from unittest import TestCase
+from unittest.mock import patch
 
 from razvertka.composite.model import KitError
 from razvertka.elements.tee_04.adapter import Tee4
@@ -12,6 +13,22 @@ from .test_fork import section,dimensions
 
 
 class ForkJoint(TestCase):
+    def test_notch_on_the_free_end_of_a_conical_tee_is_not_a_lap_trim(self):
+        from razvertka.elements.tee_04 import joint
+
+        p = section(Tee4().prepare(turned()).members[0])
+        def plane(normal):
+            return Obj(GetPoint=lambda u,v:(0.,0.,0.),GetNormal=lambda u,v:normal)
+        top = plane((0.,0.,1.))
+        bevel = plane((*p.direction,-1.))
+        faces = [top]*4+[plane((0.,0.,-1.)) for _ in range(5)]+[bevel]
+        notch = Obj(IsConnectedWith=lambda cap:cap is top)
+        with (patch('razvertka.kompas_v24.assembly._conical_faces',return_value=(faces,[notch])),
+              patch.object(joint,'coords',side_effect=lambda v:v),
+              patch.object(type(p),'face_side',side_effect=lambda pt,n:n[2]>0)):
+            with self.assertRaisesRegex(KitError,'торец тройника'):
+                joint.verify_piece(Obj(api=None),None,p,'left')
+
     def test_common_edge_both_skins_and_world_planes(self):
         for v in (symmetric(),turned(),dict(symmetric(),Ar=45.,B2=165.)):
             t = Tee4().prepare(v)

@@ -3,14 +3,14 @@ from dataclasses import dataclass,replace
 import math
 
 from geometry import shell_profile
-from ruled_lap_v24 import coords,model_objects
+from ruled_lap_v24 import coords
 from razvertka.composite.joints import TOL
 from razvertka.composite.model import KitError
 from ..cone_06.adapter import Cone6
 from ..cylinder_02.adapter import ObliqueCylinder
 from ..tee_03.model import Rim
 from .adapter import Diffuser
-from .geometry import solve
+from .geometry import Sector,solve
 
 
 def _require(ok,message,role='root'):
@@ -34,9 +34,11 @@ def check_positions(layout,actual):
         pose = target.pose
         data = dict(m.inputs)
         if m.key==Cone6.key:
+            _require(isinstance(m,Sector),'Не подтверждён запас конического сектора.',role)
             shift = math.sumprod(_minus(pose.origin,m.pose.origin),pose.z)
             pose = replace(pose,origin=pose.point((0.,0.,-shift)))
-            params[role] = replace(Cone6().prepare(data).geometry,shift=shift)
+            # The diameter before the upper trim selects the two lift arcs.
+            params[role] = replace(Cone6().prepare(data).geometry,shift=shift,extra=m.extra)
         else:
             params[role] = ObliqueCylinder().prepare(data).geometry
         _require(not any(Diffuser.moved(p,pose,layout) for p in (m.pose,actual[role].pose)),
@@ -123,34 +125,23 @@ def profiles(p,upper):
         yield p.boundary(upper,i/40)
 
 
-def cone_caps(api,part,member,layout,pose,p):
+def cone_caps(view,part,member,layout,pose,p):
     from razvertka.kompas_v24 import assembly
 
-    role,q = member.role,api.query
-    faces = model_objects(api,q(part,'IFeature7'),6,'IFace')
-    _require(faces,'Нет граней конического сектора.',role)
-    body = q(faces[0].Body,'IBody7')
-    _require(body.IsSolid,'Нет твёрдого тела сектора.',role)
-    caps,other,walls = {-1:[],1:[]},[],[]
-    for f in faces:
-        _require(q(f.Body,'IBody7').Reference==body.Reference,'Лишнее тело звена.',role)
-        owner = q(q(f,'IModelObject').Owner,'IModelObject')
-        if f.IsPlanar and owner.ModelObjectType==26:
-            n = coords(f.GetNormal(.5,.5))
-            try:
-                upper = p.face_side(coords(f.GetPoint(.5,.5)),n)
-            except ValueError:
-                other.append(f)
-                continue
-            sign = 1 if upper else -1
-            _require(n[2]*sign>0,'Неверная сторона среза.',role)
-            caps[sign].append(f)
-        elif f.IsCone and owner.ModelObjectType==545:
-            walls.append(f)
-        elif owner.ModelObjectType not in (545,78):
+    role = member.role
+    planes,other = assembly._conical_faces(view,part,role)
+    caps = {-1:[],1:[]}
+    for f in planes:
+        n = coords(f.GetNormal(.5,.5))
+        try:
+            upper = p.face_side(coords(f.GetPoint(.5,.5)),n)
+        except ValueError:
             other.append(f)
-    _require(len(walls)==8 and all(len(v)==4 for v in caps.values()),
-             'Не подтверждены стенки или срезы конического сектора.',role)
+            continue
+        sign = 1 if upper else -1
+        _require(n[2]*sign>0,'Неверная сторона среза.',role)
+        caps[sign].append(f)
+    _require(all(len(v)==4 for v in caps.values()),'Не подтверждены срезы конического сектора.',role)
     _require(not any(f.IsConnectedWith(c) for group in caps.values() for c in group for f in other),
              'Сторонняя операция изменила торец сектора.',role)
     bounds,errors = {},{}
@@ -160,24 +151,24 @@ def cone_caps(api,part,member,layout,pose,p):
         limit = math.dist(pole,center)+p.extent/abs(math.sumprod(normal,pose.z))
         limits = [assembly._plane(f,pose,end,limit,role) for f in caps[side]]
         bounds[i] = min(x for x,y in limits),max(y for x,y in limits)
-        rim = Rim(api,caps[side])
+        rim = Rim(view.api,caps[side])
         errors[i] = max(rim.distance(pt) for pt in profiles(p,side>0))
         _require(errors[i]<=TOL,f'Стык {i+1}. Ошибка кромки сектора {errors[i]:.6g} мм.',role)
     return bounds,errors
 
 
-def verify_assembly(api,parts,layout,actual):
+def verify_assembly(view,parts,layout,actual):
     from razvertka.kompas_v24 import assembly
 
     params = check_positions(layout,actual)
     limits = {}
     for m in layout.members:
         r = m.role
-        args = api,parts[r],m,layout,actual[r].pose
+        args = parts[r],m,layout,actual[r].pose
         if m.key==Cone6.key:
-            limits[r],_ = cone_caps(*args,params[r])
+            limits[r],_ = cone_caps(view,*args,params[r])
         else:
-            limits[r],_ = assembly._section(*args)
+            limits[r],_ = assembly._section(view.api,*args)
     warnings = []
     for i,(inner,lip) in enumerate(steps(layout,params)):
         j = layout.joints[i]

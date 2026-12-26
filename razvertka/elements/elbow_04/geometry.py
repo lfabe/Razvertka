@@ -111,6 +111,12 @@ class Cut:
     normal: tuple
 
 
+@dataclass(frozen=True)
+class Sector(Member):
+    """Upper stock allowance measured for this rebuild, outside the saved dimensions."""
+    extra: float = 0.
+
+
 def _end(v,bend,cut,first,common):
     role = 'inlet' if first else 'outlet'
     t = 0. if first else radians(v['C'])
@@ -141,7 +147,7 @@ def _cone(v,bend,i,role,lower,upper,common):
     w = _tangent(t)
     origin = _advance(lower.crossing,w,lower.shift)
     pose = placement(p,_radial(t),(0.,0.,-1.),w,origin)
-    return Member(role,Cone6.key,data,pose)
+    return Sector(role,Cone6.key,data,pose)
 
 
 def solve(inputs):

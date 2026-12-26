@@ -2,7 +2,7 @@
 from dataclasses import replace
 import math
 
-from ruled_lap_v24 import coords,model_objects
+from ruled_lap_v24 import coords
 from razvertka.composite.model import KitError
 from ..cylinder_01.reader import TOL
 from ..tee_03.model import Rim
@@ -52,39 +52,30 @@ def joint_points(p,inner):
         yield rho*math.cos(theta),rho*math.sin(theta),w+p.datum
 
 
-def verify_piece(api,part,p,role):
-    q = api.query
-    faces = model_objects(api,q(part,'IFeature7'),6,'IFace')
-    require(faces,'Нет граней конического звена.',role)
-    body = q(faces[0].Body,'IBody7')
-    require(body.IsSolid,'Нет твёрдого тела звена.',role)
-    caps,lower,match,walls,other = [],[],[],[],[]
+def verify_piece(view,part,p,role):
+    from razvertka.kompas_v24 import assembly
+
+    planes,other = assembly._conical_faces(view,part,role)
+    caps,lower,match = [],[],[]
     dx,dy = p.direction
-    for f in faces:
-        require(q(f.Body,'IBody7').Reference==body.Reference,'Лишнее тело звена.',role)
-        owner = q(q(f,'IModelObject').Owner,'IModelObject')
-        if f.IsPlanar and owner.ModelObjectType==26:
-            normal = coords(f.GetNormal(.5,.5))
-            try:
-                upper = p.face_side(coords(f.GetPoint(.5,.5)),normal)
-            except ValueError:
-                other.append(f)
-            else:
-                if upper and normal[2]>0:
-                    caps.append(f)
-                elif not upper and normal[2]<0:
-                    (match if normal[0]*dx+normal[1]*dy>1e-8 else lower).append(f)
-                else:
-                    other.append(f)
-        elif owner.ModelObjectType==545 and f.IsCone:
-            walls.append(f)
-        elif owner.ModelObjectType not in (545,78):
+    for f in planes:
+        normal = coords(f.GetNormal(.5,.5))
+        try:
+            upper = p.face_side(coords(f.GetPoint(.5,.5)),normal)
+        except ValueError:
             other.append(f)
-    require(len(caps)==4 and len(lower)==5 and len(match)==1 and len(walls)==8,
+            continue
+        if upper and normal[2]>0:
+            caps.append(f)
+        elif not upper and normal[2]<0:
+            (match if normal[0]*dx+normal[1]*dy>1e-8 else lower).append(f)
+        else:
+            other.append(f)
+    require(len(caps)==4 and len(lower)==5 and len(match)==1,
             'Не подтверждены свободный торец и оба скоса.',role)
     require(not any(f.IsConnectedWith(c) for c in caps+lower+match for f in other),
             'Сторонняя операция изменила торец тройника.',role)
-    rim = Rim(api,match)
+    rim = Rim(view.api,match)
     deviation = max(rim.distance(pt) for side in (True,False) for pt in joint_points(p,side))
     require(deviation<=TOL,f'Ошибка кромки стыка {deviation:.6g} мм.',role)
     # The two halves of the lower rim must share both crease edges.
@@ -93,9 +84,9 @@ def verify_piece(api,part,p,role):
     return deviation
 
 
-def verify_assembly(api,parts,layout,actual):
+def verify_assembly(view,parts,layout,actual):
     params = check_positions(layout,actual)
-    errors = {r:verify_piece(api,parts[r],p,r) for r,p in params.items()}
+    errors = {r:verify_piece(view,parts[r],p,r) for r,p in params.items()}
     for inner in (False,True):
         left,right = [[actual[r].pose.point(pt) for pt in joint_points(params[r],inner)]
                       for r in ('left','right')]

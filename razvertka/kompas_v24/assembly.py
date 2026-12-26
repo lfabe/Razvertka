@@ -409,6 +409,41 @@ def _straight_profile(pose,ends,p,walls,sides,caps,role):
     _require(not (planes or bends),'Лишняя стенка или край шва.',role)
 
 
+def _conical_faces(view, part, role):
+    """Separate end planes and foreign faces from the verified 216-style shell."""
+    child = view.h.owner.source(role, Path(part.FileName))
+    trim_id = child.record.features['cut']
+    q = view.api.query
+    faces = model_objects(view.api, q(part, 'IFeature7'), 6, 'IFace')
+    if not faces:
+        raise KitError('UNVERIFIED_JOINT', 'Нет граней конического звена.', role)
+    body = q(faces[0].Body, 'IBody7')
+    if not body.IsSolid:
+        raise KitError('UNVERIFIED_JOINT', 'Нет твёрдого тела звена.', role)
+    planes, other = [], []
+    walls = 0
+    found_trim = False
+    for face in faces:
+        if q(face.Body, 'IBody7').Reference != body.Reference:
+            raise KitError('UNVERIFIED_JOINT', 'Лишнее тело звена.', role)
+        owner = q(q(face, 'IModelObject').Owner, 'IModelObject')
+        kind = owner.ModelObjectType
+        if kind == 545:
+            if face.IsCone:
+                walls += 1
+        elif kind == 26 and face.IsPlanar:
+            planes.append(face)
+        # A shallow sheet cut can notch a cap without splitting its face.
+        # Compare IDs in the external part, not in the assembly's top part.
+        elif kind == 78 and trim_id and view.ids.GetObjectId(owner, part) == trim_id:
+            found_trim = True
+        else:
+            other.append(face)
+    if not found_trim or walls != 8:
+        raise KitError('UNVERIFIED_JOINT', 'Не подтверждены стенки или подрезка нахлёста звена.', role)
+    return planes, other
+
+
 def _interior_cut(api, face, nz):
     # A sheet hole (77) or cut (78) removes material. Type 26 is also
     # used by our end trims, so retain their planar faces for _plane.
@@ -530,12 +565,12 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
         else:
             from razvertka.elements.tee_05.joint import verify_assembly
         parts = {k:view.find(link, Path(actual[k].file)) for k,link in links.items()}
-        verify_assembly(view.api, parts, layout, actual)
+        verify_assembly(view.api if layout.key=='tee.03' else view,parts,layout,actual)
         warnings = ()
     elif layout.key=='elbow.04':
         from razvertka.elements.elbow_04.joint import verify_assembly
         parts = {k:view.find(link, Path(actual[k].file)) for k,link in links.items()}
-        warnings = verify_assembly(view.api,parts,layout,actual)
+        warnings = verify_assembly(view,parts,layout,actual)
     else:
         warnings = _planar_joints(view, layout, actual, root, links)
     _require(read_envelope(h.document) == stored and view.read(root, path) == actual,
