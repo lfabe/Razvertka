@@ -10,6 +10,7 @@ from razvertka.composite.joints import TOL, classify, seam_steps
 from razvertka.composite.model import KitError, Layout, Occurrence, Pose
 from razvertka.composite.records import Link, Root, dump, element_for, match
 from razvertka.composite.round_members import span
+from razvertka.elements.straight_section import StraightSection
 from .kit_session import Handle
 from .kit_storage import read_envelope
 from .session import ASSEMBLY
@@ -228,7 +229,13 @@ def _ends(layout, member, pose, p):
         side = 1 if direction*cosine > 0 else -1
         _require(abs(cosine) > 1e-9 and side not in ends, 'Противоречивые торцы.', member.role)
         ends[side] = (i, j.center, j.normal, direction)
-    if len(ends) == 1:
+    if len(ends)==1 and isinstance(p,StraightSection):
+        other = next(iter(ends))
+        side = -other
+        axis = member.pose.z
+        center = tuple(u+side*p.height_at(0.)*d for u,d in zip(ends[other][1],axis))
+        ends[side] = (None,center,axis,side)
+    elif len(ends) == 1:
         _require(-1 in ends, 'Положение свободного торца.', member.role)
         center = member.pose.point((0., 0., p.stock))
         axis = member.pose.z
@@ -282,6 +289,46 @@ def _profile(pose, ends, p, walls, caps, role):
     _require(not walls, 'Лишняя стенка.', role)
 
 
+def _straight_profile(pose,ends,p,walls,sides,caps,role):
+    """Resolve each cylindrical bend, flat wall and longitudinal sheet edge once."""
+    profile = p.profile()
+    planes = [(face,coords(face.GetNormal(.5,.5))) for face in sides]
+    bends = [(face,face.Radius) for face in walls]
+
+    def trace(points, normal=None, radius=None):
+        if normal is not None:
+            matches = [f for f,n in planes if math.dist(n,normal)<1e-6]
+        else:
+            matches = [f for f,r in bends if abs(radius-r)<=TOL]
+        for i,(x,y) in enumerate(points):
+            lo,hi = (_local_z(pose,ends[k],x,y) for k in (-1,1))
+            _require(lo<hi,'Торцы пересекаются на профиле.',role)
+            # A hole wholly inside the wall may remove material halfway
+            # along it. Test the two rims, which must both remain intact.
+            for side,z in ((-1,lo),(1,hi)):
+                matches = [f for f in matches if 0<=f.GetDistanceToPoint(x,y,z)<=TOL]
+                _require(matches,'Не подтверждены стенка, толщина или край полки.',role)
+                if not i:
+                    _require(any(0<=f.GetDistanceToPoint(x,y,z)<=TOL for f in caps[side]),
+                             'Не подтверждена кромка на срезе.',role)
+        _require(len(matches)==1,'Неоднозначная стенка.',role)
+        group = planes if normal is not None else bends
+        group[:] = [entry for entry in group if entry[0] is not matches[0]]
+
+    for piece in profile:
+        for depth in (0.,p.s):
+            points = (piece.point(t,depth) for t in (.5,0.,1.,.25,.75))
+            if piece.arc:
+                trace(points,radius=piece.radius_at(depth))
+            else:
+                tx,ty = piece.tangent(.5)
+                trace(points,normal=(-ty,tx,0.) if depth else (ty,-tx,0.))
+    for piece,t,sign in ((profile[0],0.,-1),(profile[-1],1.,1)):
+        normal = tuple(sign*v for v in piece.tangent(t))+(0.,)
+        trace((piece.point(t,d) for d in (p.s/2,0.,p.s)),normal=normal)
+    _require(not (planes or bends),'Лишняя стенка или край шва.',role)
+
+
 def _interior_cut(api, face, nz):
     # A sheet hole (77) or cut (78) removes material. Type 26 is also
     # used by our end trims, so retain their planar faces for _plane.
@@ -318,13 +365,17 @@ def _section(api, part, member, layout, pose):
                 caps[1 if nz > 0 else -1].append(f)
         else:
             raise KitError('UNVERIFIED_JOINT', 'Неизвестная поверхность тела.', role)
-    _require(len(walls) == 8 and len(sides) == 2 and all(len(v) == 4 for v in caps.values()),
+    straight = isinstance(p,StraightSection)
+    count = len(p.profile()) if straight else 4
+    bends = sum(piece.arc for piece in p.profile()) if straight else 4
+    _require(len(walls)==2*bends and len(sides)==2*(count-bends)+2
+             and all(len(v)==count for v in caps.values()),
              'Не подтверждены стенки, шов и торцы обечайки.', role)
     _require(not any(f.IsConnectedWith(cap) for f in cuts for group in caps.values() for cap in group),
              'Сторонний вырез затрагивает кромку торца.', role)
     # Interior subtractions cannot extend the shell past either cap.
     result = {}
-    radius = p.diameter/2+p.thickness
+    radius = math.hypot(p.A/2+p.s,p.B/2) if straight else p.diameter/2+p.thickness
     for side, end in ends.items():
         i, center, normal, _ = end
         limit = radius/abs(math.sumprod(normal, pose.z))+TOL
@@ -333,8 +384,31 @@ def _section(api, part, member, layout, pose):
         _require(math.dist(center, origin) <= TOL, 'Ось не проходит через центр торца.', role)
         if i is not None:
             result[i] = (min(v[0] for v in ranges), max(v[1] for v in ranges))
+    if straight:
+        _straight_profile(pose,ends,p,walls,sides,caps,role)
+        return result,(p.A/2,p.B/2,p.Rv,p.s)
     _profile(pose, ends, p, walls, caps, role)
     return result, (p.diameter/2, p.diameter/2-p.thickness)
+
+
+def _match_section(joint,a,b,r1,r2):
+    n = joint.normal
+    def reflect(axis):
+        return tuple(v-2*math.sumprod(n,axis)*w for v,w in zip(axis,n))
+    direction = min(abs(math.sumprod(n,v)) for v in (a.z,b.z))
+    _require(len(r1)==len(r2) and direction>1e-9,'Разные сечения стыка.',joint.first)
+    if len(r1)==2:
+        # Round members may rotate their seams and reverse their extrusion.
+        error = min(math.dist(reflect(a.z),y) for y in (b.z,tuple(-v for v in b.z)))
+        scale = max(r1)/direction
+    else:
+        # The seam wall, the transverse axis and the projected perimeter
+        # must all agree after reflection in the mitre plane.
+        error = max(math.dist(reflect(x),y) for x,y in (
+            (a.x,b.x),(a.y,b.y),(a.z,tuple(-v for v in b.z))))
+        scale = math.hypot(r1[0]+r1[3],r1[1])/direction
+    _require(error*scale + max(abs(u-v) for u,v in zip(r1,r2)) <= TOL,
+             'Не совпали номинальные контуры стыка.', joint.first)
 
 
 def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
@@ -361,21 +435,15 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
         first, r1 = sections[a]
         second, r2 = sections[b]
         error = _separation(first[i], second[i])
-        # The common ellipse is the plane section of two cylinders reflected
-        # across that plane. Compare their radii and reflected axial directions.
-        n = joint.normal
-        x, y = actual[a].pose.z, actual[b].pose.z
-        reflected = tuple(v-2*math.sumprod(n, x)*w for v, w in zip(x, n))
-        scale = max(r1)/min(abs(math.sumprod(n, v)) for v in (x, y))
-        _require(min(math.dist(reflected, y), math.dist(reflected, tuple(-v for v in y)))*scale
-                 + max(abs(u-v) for u, v in zip(r1, r2)) <= TOL,
-                 'Не совпали номинальные контуры стыка.', a)
+        _match_section(joint,actual[a].pose,actual[b].pose,r1,r2)
         for inner, side in ((False, 'снаружи'), (True, 'изнутри')):
             for step in seam_steps(layout, joint, inner=inner):
                 if classify(step.height, False, error) == 'STEP':
+                    location = (f'от {step.start:.4f} до {step.end:.4f} мм по Z'
+                                if len(r1)>2 else
+                                f'{step.start:.3f}°–{step.end:.3f}° от касательной в XY к +Z')
                     warnings.append(f'Стык {i+1}, {labels[step.role]}. '
-                                    f'Неперекрытый выступ {side} до {step.height:.4f} мм, '
-                                    f'{step.start:.3f}°–{step.end:.3f}° от касательной в XY к +Z.')
+                                    f'Неперекрытый выступ {side} до {step.height:.4f} мм, {location}.')
     _require(read_envelope(h.document) == stored and view.read(root, path) == actual,
              'Состав или положение изменились при проверке.')
     return tuple(warnings)

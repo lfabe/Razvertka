@@ -122,12 +122,11 @@ def command(app, parent, files, origin, changes, *, cancel=False):
                     and not current.Changed and current.Close(0), 'Не подтверждено тестовое окно.')
 
 
-def measure(app, files, row):
+def read_kit(app, files, row, element):
     hashes = _hashes(files)
-    element = Elbow()
     with _window(app, files, 'root') as b:
         snap = capture(b, element)
-        require(not snap.changes and not snap.conflicts and not snap.movements, 'Ошибка перечитывания 271')
+        require(not snap.changes and not snap.conflicts and not snap.movements, 'Ошибка перечитывания отвода')
         layout = element.plan_change(dict(snap.root.inputs), snap.measurements)
         order = roles(layout.inputs['m'])
         errors = []
@@ -143,17 +142,23 @@ def measure(app, files, row):
                    instances=[snap.root.instance, *(snap.children[r].record.instance for r in order)],
                    operations={r:snap.children[r].record.features for r in order},
                    errors=errors, warnings=list(warnings), contacts=[snap.measurements[r].L for r in order])
-    row['cycles'] = [_cycles(app, files[m.role], m, snap.measurements[m.role]) for m in layout.members]
-    require(_hashes(files) == hashes, 'Разгибание изменило файлы.')
     print('measured', dict(snap.actual), row['local'], row['errors'], flush=True)
+    return layout,snap
+
+
+def measure(app, files, row):
+    layout,snap = read_kit(app,files,row,Elbow())
+    row['cycles'] = [_cycles(app, files[m.role], m, snap.measurements[m.role]) for m in layout.members]
+    require(_hashes(files) == row['hashes'], 'Разгибание изменило файлы.')
     return row
 
 
-def _restart(app, files, count):
+def _restart(app, files, count, element=None):
+    element = element or Elbow()
     original = _hashes(files)
     folder = files['root'].parent
     with _window(app, files, 'root') as b:
-        before = capture(b, Elbow())
+        before = capture(b, element)
         old = b.retire
         def interrupt(role, value):
             old(role, value)
@@ -173,8 +178,8 @@ def _restart(app, files, count):
         out = resume(b, folder, lambda msg: str(j.backup) in msg)
         require(out.code == 'RECOVERED' and _hashes(files)==original and not pending(folder)
                 and len(original)==count+3, f'Ошибка восстановления {out}')
-        restored = capture(b, Elbow())
-        require(restored.serializable()==before.serializable(), 'Изменились связи или геометрия 271.')
+        restored = capture(b, element)
+        require(restored.serializable()==before.serializable(), 'Изменились связи или геометрия отвода.')
         print('restored', out.revision, flush=True)
     return original
 

@@ -1,4 +1,4 @@
-"""Round sheet joints. All distances are in mm and poses in assembly space."""
+"""Sheet joints. Linear distances are in mm and poses in assembly space."""
 from dataclasses import dataclass
 import math
 
@@ -81,10 +81,32 @@ def _boundary(arcs, mid):
     raise KitError('UNVERIFIED_JOINT', 'Разрыв профиля торца.')
 
 
+def _linear_steps(first, second, normal, inner):
+    """Jogged lips on the common flat wall, measured along assembly Z."""
+    a,b = sorted((first,second),key=lambda m:m.inputs['P'])
+    left,right = a.inputs['P'],b.inputs['P']
+    gap = right-left
+    if gap <= 1e-8:
+        return ()
+    s = a.inputs['s']
+    width = 0. if inner else a.inputs['L']
+    scale = 1./abs(math.sumprod(a.pose.z,normal))
+    # The two ramp arcs have radii 2s and 3s (3s and 2s on the inside).
+    # When both ramps rise, the largest difference occurs at equal
+    # tangent angles. The two centres are 3s-gap apart along Z.
+    g = min(3.,gap/s)
+    peak = s*g*(6.-g)/(math.sqrt(25.-(3.-g)**2)+4.)
+    leading,trailing = (b,a) if inner else (a,b)
+    return (Step(leading.role,left-3*s,min(left+width,right),peak*scale),
+            Step(trailing.role,max(left+width,right-3*s),right+width,s*scale))
+
+
 def seam_steps(layout, joint, *, inner=False):
-    """Radial mismatch of verified profiles, split at every arc boundary."""
+    """Mismatch of verified profiles. Locations in degrees or mm along Z."""
     members = {m.role: m for m in layout.members}
     roles = (joint.first, joint.second)
+    if 'P' in members[joint.first].inputs:
+        return _linear_steps(members[joint.first],members[joint.second],joint.normal,inner)
     rims = [_rim(members[r], joint.normal, inner) for r in roles]
     cuts = sorted({0., math.tau, *(t for arcs in rims for a in arcs for t in a[:2])})
     steps = []
