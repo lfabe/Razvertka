@@ -16,10 +16,13 @@ from tests.section_elbow_cases import nominal
 from tests.kit_fake import FakeBackend
 
 
-class RectElbowCommands(unittest.TestCase):
+class SectionCommandFixture:
+    adapter = RectElbow
+    defaults = staticmethod(nominal)
+
     def setUp(self):
         self.parent = Path(self.enterContext(TemporaryDirectory())).resolve()
-        self.b, self.element = FakeBackend(), RectElbow()
+        self.b, self.element = FakeBackend(), self.adapter()
         self.catalog = application_catalog()
         if not any(e.key == self.element.key for e in self.catalog.list_ready()):
             self.catalog.register_composite(self.element)
@@ -34,7 +37,7 @@ class RectElbowCommands(unittest.TestCase):
         return commands.execute(NS(mode=mode), self.ask, self.report, catalog=self.catalog)
 
     def existing(self, role):
-        create(self.b, self.element, nominal(), self.parent, 'Отвод')
+        create(self.b, self.element, self.defaults(), self.parent, 'Отвод')
         self.b.saves.clear()
         self.b.active_role = role
         self.doc.DocumentType = 5 if role == 'root' else 4
@@ -43,6 +46,8 @@ class RectElbowCommands(unittest.TestCase):
         self.read.return_value = self.b.records[role]
         return self.element.form(capture(self.b, self.element))
 
+
+class RectElbowCommands(SectionCommandFixture,unittest.TestCase):
     def test_preview_positions_and_conversion(self):
         page = self.element.form()
         self.assertEqual(page.inputs,nominal())
