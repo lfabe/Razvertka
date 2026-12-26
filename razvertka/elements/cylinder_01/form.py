@@ -18,7 +18,7 @@ class CylinderForm(PipeForm):
 
     def parse(self, values, *, inner):
         inputs = {key: value for (_, _, key), value in zip(self.fields, values)}
-        inputs["basis"] = "inner" if inner else "outer"
+        inputs["basis"] = self.bases[inner]
         return self.element.prepare(inputs).geometry
 
     @staticmethod

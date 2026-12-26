@@ -12,6 +12,10 @@ def number(value):
 
 
 class PipeForm:
+    bases = ("outer", "inner")
+    angle_fields = {"A", "B", "A1", "A2", "A3", "C1", "C2", "E", "F"}
+    counts = ()
+
     def __init__(self, element, measurement):
         self.key = element.key
         self.editing = measurement is not None
@@ -21,14 +25,17 @@ class PipeForm:
         if measurement is None:
             p = self.defaults()
             self.inputs = {symbol: getattr(p, attr) for attr, _, symbol in self.fields}
-            self.inputs["basis"] = "outer"
+            self.inputs["basis"] = self.bases[0]
         else:
             self.inputs = {symbol: getattr(measurement, symbol) for _, _, symbol in self.fields}
             self.inputs["basis"] = measurement.basis
             notes = []
             if measurement.changes:
-                angles = getattr(self, "angle_fields", {"A", "B", "A1", "A2", "A3", "C1", "C2", "E", "F"})
-                changed = [f"{key}   {number(old)} → {number(new)}{'°' if key in angles else ' мм'}"
+                def unit(key):
+                    if key in self.counts:
+                        return ""
+                    return "°" if key in self.angle_fields else " мм"
+                changed = [f"{key}   {number(old)} → {number(new)}{unit(key)}"
                            for key, (old, new) in measurement.changes.items()]
                 notes.append("Изменено в модели   " + "    ·    ".join(changed))
             for key, reason in measurement.errors.items():
@@ -50,7 +57,7 @@ class PipeControls:
         from tkinter import ttk
 
         self.page = page
-        self.inner = tk.BooleanVar(parent, value=page.inputs["basis"] == "inner")
+        self.inner = tk.BooleanVar(parent, value=page.inputs["basis"] == page.bases[1])
         self.editing = page.editing
         self.changed = changed
         self.traces = []
@@ -128,5 +135,5 @@ class PipeControls:
                     button.state(["!disabled"] if self.params is not None else ["disabled"])
             self.draw()
         values = {key: var.get() for key, var in self.fields.items()}
-        values["basis"] = "inner" if self.inner.get() else "outer"
+        values["basis"] = self.page.bases[self.inner.get()]
         return values, self.page.hint(self.params, self.inner.get())

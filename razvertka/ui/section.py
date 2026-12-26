@@ -15,7 +15,7 @@ class SectionControls(PipeControls):
         self.changed()
 
 
-def draw_section(canvas, p, inner, left, right, bottom, top, *, labels=('A','B')):
+def draw_section(canvas, p, inner, left, right, bottom, top, *, labels=('A','B'), radius=None):
     w, h = canvas.winfo_width(), canvas.winfo_height()
     if min(w, h) < 100:
         return
@@ -28,6 +28,9 @@ def draw_section(canvas, p, inner, left, right, bottom, top, *, labels=('A','B')
 
     split = round(h*.54)
     scale = min((w-100)/(right+p.s-left), (split-47)/(top-bottom))
+    if radius is not None:
+        r = (radius[1]**2+radius[2]**2)**.5
+        scale = min(scale,(split-36)/(2*r))
     def xy(x,y):
         return w/2-5+(x-(left+right)/2)*scale, (split+25)/2-(y-(top+bottom)/2)*scale
 
@@ -49,15 +52,27 @@ def draw_section(canvas, p, inner, left, right, bottom, top, *, labels=('A','B')
     x1,y1 = xy(right,top)
     line(x+3,y,x1+24,y,color=seam,arrow='first')
     text(x1+32,y,'L',seam)
-    for u in (x0,x1):
-        line(u,y1-3,u,y1-17)
-    for v in (y0,y1):
-        line(x0-3,v,x0-20,v)
-    delta = p.s*scale if inner else 0.
-    line(x0+delta,y1-12,x1-delta,y1-12,color=ink,arrow='both')
-    line(x0-15,y0-delta,x0-15,y1+delta,color=ink,arrow='both')
-    text((x0+x1)/2,y1-25,labels[0])
-    text(x0-30,(y0+y1)/2,labels[1])
+    if radius is None:
+        for u in (x0,x1):
+            line(u,y1-3,u,y1-17)
+        for v in (y0,y1):
+            line(x0-3,v,x0-20,v)
+        delta = p.s*scale if inner else 0.
+        line(x0+delta,y1-12,x1-delta,y1-12,color=ink,arrow='both')
+        line(x0-15,y0-delta,x0-15,y1+delta,color=ink,arrow='both')
+        text((x0+x1)/2,y1-25,labels[0])
+        text(x0-30,(y0+y1)/2,labels[1])
+    else:
+        # The circumcircle goes through the theoretical vertices before rounding.
+        label, rx, ry = radius
+        cx, cy = xy(0.,0.)
+        r = (rx*rx+ry*ry)**.5*scale
+        canvas.create_oval(cx-r,cy-r,cx+r,cy+r,outline=guide,dash=(5,3))
+        tx,ty = xy(-rx,ry)
+        line(cx,cy,tx,ty,color=ink,arrow='last')
+        text((cx+tx)/2,(cy+ty)/2+12,label)
+        line(cx-3,cy,cx+3,cy,color=ink)
+        line(cx,cy-3,cx,cy+3,color=ink)
 
     line(12,split,w-12,split,color='#cddee9')
     lo, hi = p.limits(left)

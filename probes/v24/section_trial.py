@@ -84,7 +84,7 @@ def ask_form(key, values, flat, *, cancel=False):
             root.update()
             require(c.params is not None and abs(initial.blank_length-c.params.blank_length)<.001,
                     'Смена базы изменила длину развёртки')
-            c.inner.set(values['basis']=='inner')
+            c.inner.set(values['basis']==c.page.bases[1])
             c.fields['L'].set('0')
             root.update()
             require(not window.values and window.build['state']=='disabled', 'Принят нулевой нахлёст')
