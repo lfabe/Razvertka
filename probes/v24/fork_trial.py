@@ -44,22 +44,27 @@ def flatten(app,path,member,reading):
         return dict(thickness=max(levels)-min(levels),error=error,creases=creases)
 
 
-def measure(app,files,element,row):
-    verify = joint.verify_assembly
+def measure_fork(app,files,element,row,checker):
+    verify = checker.verify_assembly
     curves = {}
     def observe(*args):
         curves.update(verify(*args))
         return curves
-    with patch.object(joint,'verify_assembly',observe):
+    with patch.object(checker,'verify_assembly',observe):
         layout,snap = read_kit(app,files,row,element)
     row['errors'] = [curves[m.role] for m in layout.members]
     row['flat'] = {m.role:flatten(app,files[m.role],m,snap.measurements[m.role])
                    for m in layout.members if row['active'] in ('root',m.role)}
-    params = joint.check_positions(layout,snap.placements)
+    params = checker.check_positions(layout,snap.placements)
     row['ends'] = {r:snap.placements[r].pose.point((0.,0.,p.datum+p.height)) for r,p in params.items()}
     row['bases'] = {r:p.bottom for r,p in params.items()}
     row['apex'] = {r:max(snap.placements[r].pose.point(pt)[2] for pt in joint.joint_points(p,False))
                    for r,p in params.items()}
     require(row['hashes']==_hashes(files),'Разгибание изменило файлы.')
     print('curves',row['errors'],row['apex'],row['flat'],flush=True)
+    return params,snap.placements
+
+
+def measure(app,files,element,row):
+    measure_fork(app,files,element,row,joint)
     return row

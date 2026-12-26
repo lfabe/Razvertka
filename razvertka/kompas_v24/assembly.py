@@ -522,11 +522,13 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
     _positions(layout, actual)
     links = {link.role: link for link in root.links}
     _require(links.keys() == {m.role for m in layout.members}, 'Изменился состав сборки.')
-    if layout.key in ('tee.03','tee.04'):
+    if layout.key in ('tee.03','tee.04','tee.05'):
         if layout.key=='tee.03':
             from razvertka.elements.tee_03.joint import verify_assembly
-        else:
+        elif layout.key=='tee.04':
             from razvertka.elements.tee_04.joint import verify_assembly
+        else:
+            from razvertka.elements.tee_05.joint import verify_assembly
         parts = {k:view.find(link, Path(actual[k].file)) for k,link in links.items()}
         verify_assembly(view.api, parts, layout, actual)
         warnings = ()

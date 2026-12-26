@@ -15,8 +15,12 @@ def require(condition,message,role):
 
 
 def check_positions(layout,actual):
-    ref = Tee4().prepare(dict(layout.inputs))
-    require(set(actual)=={'left','right'} and len(layout.members)==2 and
+    return fork_positions(Tee4(),layout,actual)
+
+
+def fork_positions(element,layout,actual):
+    ref = element.prepare(dict(layout.inputs))
+    require(layout.key==element.key and actual.keys()==element.seams.keys() and len(layout.members)==2 and
             layout.joints==ref.joints,'Проверьте состав и стык тройника.','root')
     params = {}
     for m,target in zip(layout.members,ref.members):
@@ -25,12 +29,13 @@ def check_positions(layout,actual):
                 'Проверьте тип и размеры звена.',r)
         p = Leg().prepare(dict(m.inputs)).geometry
         # Only the apex-side stock allowance may translate the local origin.
-        datum = -math.sumprod(m.pose.origin,target.pose.z)
-        pose = replace(target.pose,origin=tuple(-datum*x for x in target.pose.z))
-        require(datum>TOL and not Tee4.moved(m.pose,pose,layout)
-                and not Tee4.moved(actual[r].pose,pose,layout),
+        delta = tuple(x-y for x,y in zip(target.pose.origin,m.pose.origin))
+        shift = math.sumprod(delta,target.pose.z)
+        pose = replace(target.pose,origin=target.pose.point((0.,0.,-shift)))
+        require(p.datum+shift>TOL and not element.moved(m.pose,pose,layout)
+                and not element.moved(actual[r].pose,pose,layout),
                 'Нарушено положение конического звена.',r)
-        params[r] = replace(p,shift=datum-p.datum)
+        params[r] = replace(p,shift=shift)
     return params
 
 
