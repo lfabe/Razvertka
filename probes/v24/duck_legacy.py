@@ -112,7 +112,7 @@ def _solid(api, doc):
     return bool(body.IsSolid and all(api.query(f.Body, 'IBody7').Reference==body.Reference for f in faces))
 
 
-def standalone(app, folder, key):
+def standalone(app, folder, key, source=None):
     check_session(app)
     folder.mkdir()
     api = cad.WindowsCom()
@@ -164,7 +164,8 @@ def standalone(app, folder, key):
                    before=element.form(created.measurement).inputs['L'],
                    after=element.form(new.measurement).inputs['L'])
     copy = folder/'old.m3d'
-    source = _archive(key)
+    if source is None:
+        source = _archive(key)
     before = _copy(source, copy)
     with opened(app, copy) as doc, connect(launch(app, doc)) as session:
         prior = workflow.inspect(session, catalog=catalog)

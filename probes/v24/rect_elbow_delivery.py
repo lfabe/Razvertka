@@ -14,13 +14,13 @@ STEPS = (('created', None, {}, [1,1,1,1]),
          ('root', 'root', dict(C=80.), [2,2,3,2]))
 
 
-def verify_delivery(report,version=VERSION,element=RectElbow(),initial=nominal):
+def verify_delivery(report,version=VERSION,element=RectElbow(),initial=nominal, steps=STEPS):
     try:
         verify_package(report, version)
         evidence = report['installed_rtw']
         original = evidence['created']
         expected = initial()
-        for n, (step, role, changes, local) in enumerate(STEPS, 1):
+        for n, (step, role, changes, local) in enumerate(steps, 1):
             expected.update(changes)
             row = evidence[step]
             verify_row(row,element,expected,n,role or 'root',local,original)
@@ -29,13 +29,13 @@ def verify_delivery(report,version=VERSION,element=RectElbow(),initial=nominal):
         raise ValueError(f'Не хватает данных отвода {exc}') from exc
 
 
-def trial(app, folder, library, driver, element=RectElbow(), initial=nominal):
+def trial(app, folder, library, driver, element=RectElbow(), initial=nominal, steps=STEPS):
     folder.mkdir()
     files = paths(guard_path(folder, folder/element.title), 2, element.title)
     evidence = {}
     expected = initial()
     with connected(app, library) as lib:
-        for n, (step, role, change, local) in enumerate(STEPS, 1):
+        for n, (step, role, change, local) in enumerate(steps, 1):
             expected.update(change)
             status, count, active = command(app, lib, files, role, 'UPDATED' if role else 'CREATED', driver)
             with connect(launch(app)):

@@ -48,6 +48,7 @@ def check_runtime(dlls, modules):
         ("elements.transition_02", "adapter form geometry reader"),
         ("elements.elbow_01", "adapter form geometry reader"),
         ("elements.elbow_02", "adapter form"),
+        ("elements.elbow_03", "adapter form"),
         ("elements.shaped_rect", "adapter form geometry reader"),
         ("elements.shaped_polygon", "adapter form geometry reader"),
         ("elements.shaped_flatoval", "adapter form geometry reader"),

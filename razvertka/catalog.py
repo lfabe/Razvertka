@@ -112,6 +112,7 @@ def application_catalog() -> Catalog:
     from razvertka.elements.cylinder_05.adapter import InclinedCylinder
     from razvertka.elements.elbow_01.adapter import Elbow
     from razvertka.elements.elbow_02.adapter import RectElbow
+    from razvertka.elements.elbow_03.adapter import PolygonElbow
     from razvertka.elements.shaped_rect.adapter import RectangularPipe
     from razvertka.elements.shaped_polygon.adapter import PolygonPipe
     from razvertka.elements.shaped_flatoval.adapter import FlatOvalPipe
@@ -135,6 +136,7 @@ def application_catalog() -> Catalog:
     catalog.register(PolygonPipe())
     catalog.register(FlatOvalPipe())
     catalog.register_composite(RectElbow())
+    catalog.register_composite(PolygonElbow())
     return catalog
 
 
