@@ -386,7 +386,7 @@ def _section(api, part, member, layout, pose):
             result[i] = (min(v[0] for v in ranges), max(v[1] for v in ranges))
     if straight:
         _straight_profile(pose,ends,p,walls,sides,caps,role)
-        return result,(p.A/2,p.B/2,p.Rv,p.s)
+        return result,(p.A/2,p.B/2,p.Rv,p.s,getattr(p,'n',4))
     _profile(pose, ends, p, walls, caps, role)
     return result, (p.diameter/2, p.diameter/2-p.thickness)
 

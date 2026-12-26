@@ -76,6 +76,11 @@ def span(layout):
     def width(v):
         if 'D' in v:
             return v['D']
+        if 'n' in v:
+            radius = v['R']
+            if v['basis']=='inscribed':
+                radius /= math.cos(math.pi/v['n'])
+            return 2*(radius+v['s'])
         return max(v['A'],v['B'])+3*v['s']
 
     return max(max(m.inputs['H'], width(m.inputs), math.hypot(*m.pose.origin))

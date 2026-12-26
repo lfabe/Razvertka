@@ -16,9 +16,10 @@ def element_for(key, algorithm):
     """Resolve the persisted contract even during recovery, before normal routing."""
     from razvertka.elements.elbow_01.adapter import Elbow
     from razvertka.elements.elbow_02.adapter import RectElbow
+    from razvertka.elements.elbow_03.adapter import PolygonElbow
     from razvertka.elements.transition_02.adapter import Duck
 
-    for kind in (Duck, Elbow, RectElbow):
+    for kind in (Duck, Elbow, RectElbow, PolygonElbow):
         if type(algorithm) is int and key == kind.key and algorithm == kind.algorithm:
             return kind()
     raise KitError('INVALID_RECORD', 'Неизвестный тип или алгоритм узла.')

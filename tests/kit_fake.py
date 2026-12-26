@@ -13,6 +13,9 @@ from razvertka.record import Record
 
 
 def _measurement(key, values):
+    if key=='shaped.polygon':
+        from razvertka.elements.shaped_polygon.reader import Measurement
+        return Measurement(**values,shift=0.)
     if key=='shaped.rect':
         from razvertka.elements.shaped_rect.reader import Measurement
         return Measurement(**values,shift=0.)

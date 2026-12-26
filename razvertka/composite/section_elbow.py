@@ -86,6 +86,10 @@ class SectionElbow:
     def common(self):
         return tuple(k for k in self.pipe.dimensions if k not in ('P','C1','C2','H'))
 
+    @staticmethod
+    def assembly_field(key):
+        return key
+
     def prepare(self, inputs):
         v = self._inputs(inputs)
         m,R = v['m'],v['R']
@@ -93,7 +97,7 @@ class SectionElbow:
         t = math.radians(a)
         if t<=0.:
             raise KitError('INVALID_INPUT','Слишком малый угол сектора.')
-        common = {k:v[k] for k in ('basis',*self.common)}
+        common = {k:v[self.assembly_field(k)] for k in ('basis',*self.common)}
         labels = titles(m)
         order = roles(m)
         try:
@@ -149,11 +153,12 @@ class SectionElbow:
             actual[positions[role]] = m.P
 
         for k in self.common:
+            field = self.assembly_field(k)
             values = {r:self.pipe.dimension(p,k,basis) for r,p in parts.items()}
             if max(values.values())-min(values.values())>TOL:
-                conflicts[k] = Conflict(f'Размер {k} различается по звеньям.',values)
+                conflicts[field] = Conflict(f'Размер {field} различается по звеньям.',values)
             else:
-                actual[k] = values[first]
+                actual[field] = values[first]
         angles = {}
         for r,p in parts.items():
             if r!=last:
