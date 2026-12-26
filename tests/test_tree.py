@@ -91,19 +91,19 @@ class Cone:
 
 
 class TreeTests(unittest.TestCase):
-    def test_rectangular_profile_needs_six_bends_and_both_cuts(self):
+    def section_sample(self, key, bends):
         from dataclasses import replace
         api = Cone()
         part = api.part
         profile, shell = api.roles['profile'], api.roles['shell']
-        api.record = replace(api.record,element='shaped.rect',features=dict.fromkeys(tree.SECTION_TYPES))
+        api.record = replace(api.record,element=key,features=dict.fromkeys(tree.SECTION_TYPES))
         api.roles = dict(profile=profile,shell=shell)
         for item in (profile,shell,*api.system.values()):
             item.children[:] = [o for o in item.children
                                 if o in (profile,shell,*api.system.values(),*shell.nested)]
         part.nested[:] = [api.system[4],profile,shell]
         api.objects = [*api.system.values(),profile,shell,*shell.nested]
-        for _ in range(2):
+        for _ in range(bends-4):
             bend = Object(api,540,Part=part)
             bend.parents.append(shell)
             shell.children.append(bend)
@@ -118,15 +118,31 @@ class TreeTests(unittest.TestCase):
             api.roles[prefix+'Sketch'],api.roles[prefix+'Cut']=sketch,cut
             part.nested.extend([sketch,cut])
             api.objects.extend([sketch,cut])
-        for role,n,m in (('profile',12,30),('baseSketch',4,8),('topSketch',4,8)):
+        for role,n,m in (('profile',2*bends,5*bends),('baseSketch',4,8),('topSketch',4,8)):
             for kind in [7]*n+[8]*m:
                 obj = Object(api,kind,Part=part)
                 obj.Owner = api.roles[role]
                 api.objects.append(obj)
+        return api, shell
+
+    def test_rectangular_profile_needs_six_bends_and_both_cuts(self):
+        api,shell = self.section_sample('shaped.rect',6)
         self.assertEqual(api.check().foreign,())
         shell.nested.pop()
         api.writes.clear()
         self.reject(api,'UNVERIFIED_TREE')
+
+    def test_measured_polygon_counts_include_the_jog(self):
+        for bends in (6,8,10,26,66):
+            api,shell = self.section_sample('shaped.polygon',bends)
+            self.assertEqual(api.check().foreign,())
+            shell.nested.pop()
+            api.writes.clear()
+            self.reject(api,'UNVERIFIED_TREE')
+        for bends in (4,5,7,68):
+            api,_ = self.section_sample('shaped.polygon',bends)
+            api.writes.clear()
+            self.reject(api,'UNVERIFIED_TREE')
 
     def test_eccentric_profiles_and_five_bends(self):
         from dataclasses import replace

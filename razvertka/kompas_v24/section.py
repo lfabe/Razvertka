@@ -65,16 +65,41 @@ def _items(com, geo):
     return result
 
 
-def set_profile(com, sketch, profile, *, before=None, mark=None):
+def resize_polygon(order, size):
+    """Grow or shrink the pairs next to the opposite wall. Keep the seam and the opposite line."""
+    from razvertka.elements.shaped_polygon.geometry import count
+    old, new = (count((length-4)/2) for length in (len(order),size))
+    keep = min(old,new)
+    extra = [None]*(new-keep)
+    adjusted = order[:keep]+extra+[order[old]]+extra+order[-keep-3:]
+    retired = order[keep:old]+order[old+1:2*old+1-keep]
+    return adjusted, retired
+
+
+def retire_segments(com, items, retired, mark):
+    objects = [com.query(items[i][1],'IDrawingObject') for i,_ in retired]
+    if any(com.query(items[i][1],'IDrawingObject1').Constraints for i,_ in retired):
+        raise ValueError('На удаляемых участках профиля есть ограничения. Сохраните число граней.')
+    for obj in objects:
+        checked(obj.Delete(), 'Удаление участка профиля при уменьшении числа граней')
+        mark()
+
+
+def set_profile(com, sketch, profile, *, before=None, mark=None, variable=False):
     with edit_sketch(com,sketch) as (_,geo):
         if before is not None:
             items = _items(com,geo)
             order = match_profile(before,[p for p,_ in items])
             if len(profile)!=len(order):
-                raise ValueError('Невозможно изменить число участков существующего эскиза.')
+                if not variable:
+                    raise ValueError('Невозможно изменить число участков существующего эскиза.')
+                order, retired = resize_polygon(order,len(profile))
+                retire_segments(com, items, retired, mark)
         for i,seg in enumerate(profile):
-            if before is None:
+            if before is None or order[i] is None:
                 item = geo.Arcs.Add() if seg.arc else geo.LineSegments.Add()
+                if mark is not None:
+                    mark()
                 obj = com.query(item,'IArc' if seg.arc else 'ILineSegment')
                 reverse = False
             else:

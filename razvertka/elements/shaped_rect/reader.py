@@ -2,33 +2,23 @@
 from dataclasses import dataclass
 import math
 
-from ..section import TOL, match_profile, read_plane
+from ..section import match_profile
+from ..section_reader import measure_section, read_wall
 from .geometry import Rectangle
 
 
 def read_section(edges, thickness, bottom, top, stock):
-    if len(edges)!=12 or not math.isfinite(thickness) or thickness<=TOL:
-        raise ValueError('Проверьте толщину и состав профиля.')
-    endpoints = [p for edge in edges for p in (edge.start,edge.end)]
-    a = -min(x for x,y in endpoints)
-    b = max(y for x,y in endpoints)
+    if len(edges)!=12:
+        raise ValueError('Проверьте число участков профиля.')
+    width, values = read_wall(edges,thickness,bottom,top,stock)
+    b = max(point[1] for edge in edges for point in (edge.start,edge.end))
     corners = [edge for edge in edges if edge.arc and abs(abs(edge.sweep)-math.pi/2)<1.e-8
                and min(edge.start[0],edge.end[0]) < 0.]
-    ledge = [edge for edge in edges if not edge.arc and
-             all(abs(p[0]-a-thickness)<=TOL for p in (edge.start,edge.end))]
-    if not corners or len(ledge)!=1:
-        raise ValueError('Не подтверждены скругления и полка шва.')
-    low,high = sorted((ledge[0].start[1],ledge[0].end[1]))
-    limits = dict(stock=stock,left=-a,right=a+thickness)
-    z1,c1 = read_plane(top,top=True,**limits)
-    z2,c2 = read_plane(bottom,top=False,**limits)
-    h = z1-z2
-    shift = z2-5.-max(0.,-(2*a+thickness)*math.tan(math.radians(c2)))
-    geometry = Rectangle(A=2*a, B=2*b, H=h, s=thickness, L=high-low,
-                         Rv=corners[0].radius_at()-thickness, P=low, C1=c1, C2=c2, shift=shift)
+    if not corners:
+        raise ValueError('Проверьте скругления углов.')
+    geometry = Rectangle(A=width, B=2*b, Rv=corners[0].radius_at()-thickness, **values)
     match_profile(geometry.profile(),edges)
     return geometry
-
 
 
 @dataclass(frozen=True)
@@ -55,22 +45,5 @@ class Measurement:
 
 
 def measure(snapshot,record):
-    from razvertka.kompas_v24.section import read_model
     from .adapter import RectangularPipe
-    saved = dict(record.input,L=record.seam['width'])
-    values = dict.fromkeys(RectangularPipe.dimensions)
-    shift = None
-    basis = saved['basis']
-    changes,errors = {},{}
-    try:
-        p = read_model(snapshot,read_section)
-        shift = p.shift
-        for k in values:
-            value = getattr(p,k)
-            if k in ('A','B') and basis=='inner':
-                value -= 2*p.s
-            values[k] = value
-        changes = RectangularPipe.differences(saved, values, basis)
-    except Exception as exc:
-        errors['model'] = str(exc) or 'Не удалось прочитать профиль и торцы патрубка.'
-    return Measurement(**values,basis=basis,unfolded=snapshot.unfolded,changes=changes,errors=errors,shift=shift)
+    return measure_section(snapshot, record, RectangularPipe, read_section, Measurement)

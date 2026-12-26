@@ -99,7 +99,8 @@ def build(context, p, roles, element):
         actual = element.geometry({k:getattr(m,k) for k in element.dimensions}, m.basis)
         p = replace(p, shift=m.shift)
         fold_shell(context, unfold)
-        set_profile(com, roles["profile"], p.profile(), before=actual.profile(), mark=context.mark)
+        set_profile(com, roles["profile"], p.profile(), before=actual.profile(), mark=context.mark,
+                    variable=element.key=="shaped.polygon")
         context.mark()
         update_stock(com, context, p, roles)
     for top, prefix, name in ((False,"base","Нижний срез"), (True,"top","Верхний срез")):

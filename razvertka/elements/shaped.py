@@ -9,12 +9,18 @@ class SectionPipe:
     group = 'Патрубки'
     algorithm = 1
     role_types = tree.SECTION_TYPES
+    bases = ('outer','inner')
+
+    @staticmethod
+    def dimension(p, name, basis):
+        value = getattr(p, name)
+        return value-2*p.s if name in ('A','B') and basis=='inner' else value
 
     def prepare(self, inputs):
         if type(inputs) is not dict or inputs.keys() != {'basis', *self.dimensions}:
             raise ValueError('Укажите все размеры сечения, срезов и шва.')
         basis = inputs['basis']
-        if basis not in ('inner','outer'):
+        if basis not in self.bases:
             raise ValueError('Укажите базу размеров сечения.')
         values = {key: _number(inputs[key],key) for key in self.dimensions}
         geometry = self.geometry(values,basis)

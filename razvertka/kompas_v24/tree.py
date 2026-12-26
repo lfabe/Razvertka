@@ -206,8 +206,14 @@ def _inspect(doc, roles, record):
     state_ok = not flat if "tip" in required else params.IsCreated
     bend_count = 5 if required is ECCENTRIC_TYPES else 4
     if required is SECTION_TYPES:
-        _require(record.element == "shaped.rect", "Неизвестное сечение патрубка.")
-        bend_count = 6
+        if record.element == "shaped.polygon":
+            from razvertka.elements.shaped_polygon.geometry import count
+            # On a change of n we still have the previous stored dimensions.
+            # Check the measured corner count independently of those values.
+            bend_count = count(len(bends)-2)+2
+        else:
+            _require(record.element == "shaped.rect", "Неизвестное сечение патрубка.")
+            bend_count = 6
     _require(len(bends) == bend_count and len(unfolds) == int(flat) and state_ok,
              "Не подтверждены сгибы или состояние развёртки.")
     _require(own <= inventory and {origin, *ids.values()} <= root and
@@ -226,7 +232,7 @@ def _inspect(doc, roles, record):
         expected[ids["profile"]] = {origin, ids["axisPlane"]}
     sketches = {"profile": (4, 12)}
     if required is SECTION_TYPES:
-        sketches["profile"] = (12, 30)  # Six lines, four corners and a two-arc jog.
+        sketches["profile"] = (2*bend_count, 5*bend_count)
     if "tip" in required:
         expected[ids["tipSketch"]] = {origin, defaults[2]}
         expected[ids["tip"]] = {ids["tipSketch"], defaults[73]}
