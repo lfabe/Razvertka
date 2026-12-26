@@ -3,7 +3,7 @@ from unittest import TestCase
 from unittest.mock import Mock
 
 from razvertka.elements.shaped_rect.adapter import RectangularPipe
-from razvertka.elements.shaped_rect.form import SectionControls
+from razvertka.ui.section import SectionControls
 from tests.test_rectangular import nominal
 
 
