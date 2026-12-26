@@ -52,9 +52,9 @@ class PeriodicCadChecks(TestCase):
         with self.assertRaises(ValueError):
             verify(result)
 
-    def test_r022_requires_21_previous_entries_three_tee_joints_and_both_transitions(self):
+    def _r022(self):
         from tests import polygon_elbow_cases,tee_cases
-        from probes.v24.catalog_regression import R22_KITS,verify_022
+        from probes.v24.catalog_regression import R22_KITS
         from razvertka.catalog import application_catalog
         registry = application_catalog()
         state = dict(documents=0,input=True,libraries='b'*64)
@@ -77,6 +77,37 @@ class PeriodicCadChecks(TestCase):
                              lo=actual['L'],hi=actual['L']))
         result = dict(before=state,after=state.copy(),parts=parts,kits=kits)
         self.assertEqual(len(parts)+len(kits),21)
+        return result
+
+    def test_r026_requires_all_25_and_two_rims_of_each_pair(self):
+        from probes.v24.catalog_regression import R26_KITS,verify_026
+        from tests.tee_cases import changed2
+        from tests.branch_cases import seated
+        from tests.fork_cases import turned
+        from tests.asym_cases import shifted
+
+        result = self._r022()
+        for key,values in (('tee.02',changed2()),('tee.03',seated()),
+                           ('tee.04',turned()),('tee.05',shifted())):
+            count = R26_KITS[key]
+            result['kits'][key] = dict(count=count,unfolded=count,actual=values,errors=[.0002]*count,
+                                       links=True,unchanged=True)
+        self.assertEqual(len(result['parts'])+len(result['kits']),25)
+        verify_026(result)
+        for key in ('tee.02','tee.03','tee.04','tee.05'):
+            data = deepcopy(result)
+            del data['kits'][key]
+            with self.assertRaises(ValueError):
+                verify_026(data)
+            for field,value in (('errors',[0.]),('unfolded',1),('errors',[.002]*R26_KITS[key])):
+                data = deepcopy(result)
+                data['kits'][key][field] = value
+                with self.assertRaises(ValueError):
+                    verify_026(data)
+
+    def test_r022_requires_21_previous_entries_three_tee_joints_and_both_transitions(self):
+        from probes.v24.catalog_regression import verify_022
+        result = self._r022()
         verify_022(result)
         for key in ('transition.01','transition.03'):
             for field,bad in (('count',431),('gap',.0011),('panels',20),('revision',1)):

@@ -21,6 +21,8 @@ SECTIONS = {'shaped.rect':231,'shaped.polygon':232,'shaped.flatoval':233}
 OLD_PARTS = (*LEGACY,*SECTIONS)
 OLD_KITS = {'transition.02':3,'elbow.01':3,'elbow.02':4}
 R22_KITS = {**OLD_KITS,'elbow.03':4,'tee.01':3}
+PAIRED = ('tee.03','tee.04','tee.05')
+R26_KITS = {**R22_KITS,'tee.02':3,**{k:2 for k in PAIRED}}
 TRANSITIONS = {'transition.01':'I221','transition.03':'I223'}
 
 
@@ -46,8 +48,11 @@ def _verify_kit(key,row,n):
         require(len(layout.members)==n,f'Не подтверждены размеры сборки {key}')
     except KitError as exc:
         raise ValueError(f'Неверные размеры сборки {key}') from exc
+    # On a saddle or a conical fork there are two independently measured rims
+    # on a single joint. For flat mitres we record one plane error per joint.
+    required = n if key in PAIRED else len(layout.joints)
     require(row['count']==row['unfolded']==n and row['links'] and row['unchanged']
-            and len(row['errors'])==len(layout.joints) and all(_near(e,0.) for e in row['errors']),
+            and len(row['errors'])==required and all(_near(e,0.) for e in row['errors']),
             f'Не подтверждена сборка {key}')
 
 
@@ -70,6 +75,10 @@ def verify_022(report):
     _verify(report,(*OLD_PARTS,*TRANSITIONS),R22_KITS)
 
 
+def verify_026(report):
+    _verify(report,(*OLD_PARTS,*TRANSITIONS),R26_KITS)
+
+
 def _prior(code,section):
     candidates = sorted(RUNS.glob(code+'-*/report.json'),key=lambda p:p.stat().st_mtime,reverse=True)
     for p in candidates:
@@ -88,12 +97,14 @@ def _assembly(app,folder,key):
         parent,row = _prior('D271','inner')
         previous = row['created']
         source = paths(parent/'inner'/'Отвод 271',1,'Отвод 271')
-    elif key=='tee.01':
-        from .tee_trial import measure as measure_tee,paths as tee_paths
-        parent,row = _prior('I251','installed_rtw')
+    elif key.startswith('tee.'):
+        from . import tee_trial,branch_trial,fork_trial,asym_trial
+        number = int(key[-2:])
+        measure_tee = {1:tee_trial,2:tee_trial,3:branch_trial,4:fork_trial,5:asym_trial}[number].measure
+        parent,row = _prior(f'I{250+number}','installed_rtw')
         previous = row['root']
         tee = application_catalog().get(key)
-        source = tee_paths(parent/'installed',tee,tee.title)
+        source = tee_trial.paths(parent/'installed',tee,tee.title)
     elif key=='elbow.03':
         parent,row = _prior('I273','installed_rtw')
         previous = row['root']
@@ -112,7 +123,7 @@ def _assembly(app,folder,key):
     elif key=='elbow.01':
         current = measure_round(app,files,{})
         links = ('occurrences','instances','operations')
-    elif key=='tee.01':
+    elif key.startswith('tee.'):
         current = measure_tee(app,files,tee,dict(active='root'))
         links = ('occurrences','instances','operations')
     else:
@@ -120,7 +131,8 @@ def _assembly(app,folder,key):
         links = ('occurrences','instances','operations')
     n = len(files)-1
     if 'flat' in current:
-        cycles = [v[:1] for v in current['flat'].values()]
+        require(set(current['flat'])==set(files)-{'root'},'Состав развёрток '+key)
+        cycles = [[v['thickness']] if isinstance(v,dict) else v[:1] for v in current['flat'].values()]
     else:
         cycles = current['cycles']
         if isinstance(cycles,dict):
@@ -178,14 +190,15 @@ def _series(folder,before,code):
 def _run(code,resume):
     import pythoncom
     import re
-    require(code in ('R018','R022'),'Неизвестная серия')
+    require(code in ('R018','R022','R026'),'Неизвестная серия')
     name = resume or code+'-'+uuid4().hex
     require(re.fullmatch(code+'-[0-9a-f]{32}',name),'Укажите только имя папки незавершённой серии')
     folder = guard_path(RUNS,RUNS/name)
     if not resume:
         folder.mkdir()
     print(folder,flush=True)
-    kits,parts = (R22_KITS,(*TRANSITIONS,*OLD_PARTS)) if code=='R022' else (OLD_KITS,OLD_PARTS)
+    kits = {'R018':OLD_KITS,'R022':R22_KITS,'R026':R26_KITS}[code]
+    parts = OLD_PARTS if code=='R018' else (*TRANSITIONS,*OLD_PARTS)
     pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)
     try:
         app = WindowsCom().attach()
@@ -228,7 +241,7 @@ def run(code='R018',resume=None):
 if __name__=='__main__':
     import argparse
     cli = argparse.ArgumentParser()
-    cli.add_argument('--series',choices=('R018','R022'),default='R018')
+    cli.add_argument('--series',choices=('R018','R022','R026'),default='R018')
     cli.add_argument('--resume')
     args = cli.parse_args()
     run(args.series,args.resume)

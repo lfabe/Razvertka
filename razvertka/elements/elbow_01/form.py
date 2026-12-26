@@ -88,15 +88,7 @@ class ElbowForm:
             raise ValueError(str(exc)) from exc
         inputs = dict(layout.inputs)
         count = inputs['m']
-        angle = layout.members[0].inputs[self.cut]
-        h = layout.members[1].inputs['H']
-        fmt = lambda x: number(round(x, 3))
-        hint = [f"Звеньев   {count+2}    ·    Стыков   {count+1}    ·    Срез   {fmt(angle)}°",
-                f"По внешней стороне, мм    Вход   {fmt(layout.members[0].inputs['H'])}    "
-                f"Сектор   {fmt(h)}    Выход   {fmt(layout.members[-1].inputs['H'])}"]
-        section = self.section(layout.members[0])
-        if section:
-            hint.append(f'Шов по оси Z    ·    {section.placement_limits}')
+        hint = self.describe(layout)
         labels = titles(count)
         moved = [labels[m.role] for m in layout.members if m.role in self.poses
                  and self.element.moved(self.poses[m.role], m.pose, layout)]
@@ -107,6 +99,23 @@ class ElbowForm:
         if self.origin != 'root':
             inputs = {k: inputs[k] for k in self.editable}
         return inputs, '\n'.join(hint), layout
+
+    def describe(self, layout):
+        count = layout.inputs['m']
+        angle = layout.members[0].inputs[self.cut]
+        h = layout.members[1].inputs['H']
+        fmt = lambda x: number(round(x, 3))
+        hint = [f"Звеньев   {count+2}    ·    Стыков   {count+1}    ·    Срез   {fmt(angle)}°",
+                f"По внешней стороне, мм    Вход   {fmt(layout.members[0].inputs['H'])}    "
+                f"Сектор   {fmt(h)}    Выход   {fmt(layout.members[-1].inputs['H'])}"]
+        section = self.section(layout.members[0])
+        if section:
+            hint.append(f'Шов по оси Z    ·    {section.placement_limits}')
+        return hint
+
+    def diagram(self, canvas, w, h, layout, active):
+        member = next(m for m in layout.members if m.role==active)
+        _diagram(canvas, w, h, layout, active, self.section(member))
 
     def mount(self, parent, changed):
         return ElbowControls(parent, self, changed)
@@ -266,8 +275,7 @@ class ElbowControls:
         if self.layout is None or self.layout.inputs['m'] != self.count:
             canvas.create_text(w/2, h/2, text='Проверьте размеры для построения схемы', fill='#50667b')
             return
-        member = next(m for m in self.layout.members if m.role==self.active)
-        _diagram(canvas, w, h, self.layout, self.active, self.page.section(member))
+        self.page.diagram(canvas, w, h, self.layout, self.active)
 
     def dispose(self):
         for variable, token in self.traces:
@@ -346,9 +354,19 @@ def _diagram(c, w, h, layout, active, section=None):
         return _section_legend(c,w,h,section,selected,titles(v['m'])[active])
     dim((radius-v['D']/2,-v['L1']), (radius+v['D']/2,-v['L1']), (0.,1.), 'D')
 
+    _round_legend(c,w,h,layout,selected)
+
+
+def _round_legend(c,w,h,layout,selected):
+    active = layout.members[selected].role
+    v = layout.inputs
+    ink, guide, seam = '#075f9c', '#7498b1', '#b44b0b'
+    def label(x, y, text, color=ink, anchor='center'):
+        c.create_text(x, y, text=text, fill=color, font=('Segoe UI', 9, 'bold'), anchor=anchor)
+
     angle = layout.members[selected].inputs['B']
     a = math.radians(angle)
-    c.create_line(14, view_h, w-14, view_h, fill='#cbdfe9')
+    c.create_line(14, h-100, w-14, h-100, fill='#cbdfe9')
     x, y = 62, h-50
     c.create_oval(x-33, y-33, x+33, y+33, fill='white', outline=ink, width=2)
     c.create_line(x, y, x+42, y, fill=guide)

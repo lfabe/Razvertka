@@ -89,6 +89,10 @@ class Diffuser(RoundKit):
     seam_rotates_member = True
     prepare = staticmethod(solve)
 
+    def form(self,measurement=None):
+        from .form import DiffuserForm
+        return DiffuserForm(self,measurement)
+
     def suffixes(self,inputs):
         return titles(inputs['m'])
 

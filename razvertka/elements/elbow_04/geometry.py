@@ -16,7 +16,10 @@ DIMENSIONS = ('D','d','s','L','R','C','l4','l1')
 def _inputs(inputs):
     if type(inputs) is not dict or inputs.get('basis') not in ('outer','inner'):
         raise KitError('INVALID_INPUT','Укажите базу диаметров отвода.')
-    m = sector_count(inputs.get('m'))
+    try:
+        m = sector_count(inputs.get('m'))
+    except KitError as exc:
+        raise KitError('INVALID_INPUT','Число конических секторов m должно быть целым от 1 до 99.') from exc
     fields = (*DIMENSIONS,*seams(m).values())
     if set(inputs)!={'basis','m',*fields}:
         raise KitError('INVALID_INPUT','Укажите размеры и положение шва каждого звена отвода.')
