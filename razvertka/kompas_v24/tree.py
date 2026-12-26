@@ -271,7 +271,8 @@ def _inspect(doc, roles, record):
         if required is TILTED_CONE_TYPES and prefix == "lower":
             plane = ids["sectionPlane"]
         expected.update({ids[sketch]: {origin, plane}, ids[cut]: {ids[sketch]}})
-        ridge = prefix == "ridge" or (prefix == "section" and record.element == "cone.04")
+        ridge = (prefix == "ridge" or (prefix == "section" and record.element == "cone.04")
+                 or (prefix == "lower" and record.element == "tee.04.leg"))
         sketches[sketch] = (5, 10) if ridge else (4, 8)
         cutter = q(roles[cut], "ICutExtrusion")
         _require(ref(cutter.Sketch) == ids[sketch] and not cutter.Cut and cutter.Direction == 2,

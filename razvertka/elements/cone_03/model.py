@@ -45,7 +45,7 @@ def _section(com, context, part, p, roles, original, *, two_rims=False):
     for prefix, contour, name in cuts:
         context.session.assert_current()
         apply_cut(com, context, part, p, roles, prefix, plane, contour, name,
-                  original_points=original_points.get(prefix), allow_horizontal=two_rims)
+                  original_points=original_points.get(prefix), allow_horizontal=two_rims and len(contour)==4)
 
 
 def _check_cut(com, roles, p):

@@ -201,6 +201,12 @@ def _blank(h):
     return h.document
 
 
+def _member_notice(notices, role, element, message):
+    if message and notices is not None:
+        title = getattr(element, 'member_titles', {}).get(role, element.title)
+        notices[role] = f'{title}. {message}'
+
+
 def _new_member(h, member, catalog, notices):
     element = catalog.get(member.key)
     params = prepare_inputs(element, dict(member.inputs), False)
@@ -209,8 +215,7 @@ def _new_member(h, member, catalog, notices):
         record = workflow._build_new(context, element, params, str(uuid4()))
         result = _measure_member(h, None, record, element)
         workflow._check_created(context, result, record, element, params)
-        if context.notice and notices is not None:
-            notices[member.role] = f'{element.title}. {context.notice}'
+        _member_notice(notices, member.role, element, context.notice)
         return record
 
 
@@ -251,6 +256,5 @@ def build_member(h: Handle, member: Member, before: update.Snapshot | None, *, n
             result = _measure_member(h, child, candidate, element)
             update._check_result(current, result, candidate, request, params, refs)
             tree.highlight_issues(h.document, result.tree)
-        if context.notice and notices is not None:
-            notices[member.role] = f'{element.title}. {context.notice}'
+        _member_notice(notices, member.role, element, context.notice)
         return candidate

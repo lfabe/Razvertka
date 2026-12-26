@@ -3,6 +3,7 @@ from dataclasses import replace
 import math
 
 from razvertka.catalog import Prepared
+from razvertka.kompas_v24.tree import TILTED_CONE_TYPES
 from razvertka.composite.inspect import Conflict,DimensionConflict
 from razvertka.composite.model import Joint,KitError,Layout,Member,Pose
 from razvertka.composite.round_members import RoundKit
@@ -18,6 +19,8 @@ TITLES = {'left':'Левое звено','right':'Правое звено'}
 class Leg(SectionAdapter):
     key = 'tee.04.leg'
     member_only = True
+    member_titles = TITLES
+    role_types = TILTED_CONE_TYPES
     title = 'Коническое звено тройника'
     dimensions = ('D','d','H','C1','C2','X','B','s','L')
 
@@ -34,6 +37,16 @@ class Leg(SectionAdapter):
         p = ForkPiece(v['D']+delta,v['d']+delta,v['H'],v['C1'],v['C1']+v['C2'],
                       v['B'],v['s'],width,offset=v['X'])
         return Prepared(v,dict(mode='lap',width=width),dict(kFactor=.5),p)
+
+    def measure(self,context,snapshot,record):
+        from .reader import measure
+        return measure(context.session.document,snapshot,record)
+
+    def build(self,context,params,roles):
+        from ..cone_03.model import build
+        from ..cone_06.reader import check_contact,check_flat
+        return build(context,params.geometry,roles,two_rims=True,
+                     verify_contact=check_contact,verify_flat=check_flat)
 
     def form(self,measurement=None):
         raise ValueError('Измените звено в составе тройника.')
@@ -61,6 +74,7 @@ class Tee4(RoundKit):
     title = 'Тройник тип 4'
     group = 'Тройники'
     algorithm = 1
+    seam_rotates_member = True
     fields = ('D','d','Lp','Ar','s','L','B1','B2')
 
     def suffixes(self,inputs=None):

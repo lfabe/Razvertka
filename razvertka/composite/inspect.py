@@ -1,6 +1,7 @@
 """Read-only kit inspection and the pre-write checks shared by kit commands."""
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
+import math
 from types import MappingProxyType
 from typing import Mapping
 
@@ -196,7 +197,18 @@ def validate_change(before: KitSnapshot, inputs: dict) -> Layout:
             'В звене можно изменить только его шов.', 'FORBIDDEN')
     own = {k: values[k] for k in allowed}
     layout = element.plan_change({**before.actual, **own}, before.measurements)
-    require(not before.moved(layout), 'Сначала согласуйте положения звеньев в сборке.', 'SYNC_REQUIRED')
+    moved = before.moved(layout)
+    if moved and getattr(element, 'seam_rotates_member', False):
+        # A conical sheet starts at the seam. Its occurrence must turn
+        # with the seam to leave both bevels fixed in the assembly.
+        active = next(m for m in layout.members if m.role == before.origin)
+        prior = before.placements[before.origin].pose
+        require(moved == (before.origin,) and math.dist(active.pose.origin, prior.origin) <= 1e-8
+                and math.dist(active.pose.z, prior.z) <= 1e-10,
+                'Разрешён только поворот активного звена вокруг его оси.', 'SYNC_REQUIRED')
+        return replace(layout, members=tuple(m if m.role == before.origin else
+                        replace(m, pose=before.placements[m.role].pose) for m in layout.members))
+    require(not moved, 'Сначала согласуйте положения звеньев в сборке.', 'SYNC_REQUIRED')
     # Seam-only edits cannot reposition a neighbour, even by an inverse
     # calculation's last digit. Retain the measured transforms exactly.
     return replace(layout, members=tuple(replace(m, pose=before.placements[m.role].pose)

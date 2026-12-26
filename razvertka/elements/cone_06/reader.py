@@ -9,7 +9,7 @@ from ..cone_03.adapter import tolerance
 from ..cone_03.reader import cut_curves, sketch_state
 from ..cylinder_02.reader import check_depth
 from .adapter import Cone6
-from .geometry import TiltedCone, read_planes
+from .geometry import read_planes
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,8 @@ def check_flat(com, root, p, cut):
     for end in (False, True):
         rim = tuple(cut_curves(com, outer[0], cut[end]))
         curves.extend((end, curve) for curve in rim)
-        for theta in (0., span):
+        crests = () if end else p.crest_angles()
+        for theta in (0., *crests, span):
             point = p.flat(end, theta)
             cad.checked(any(0 <= c.GetDistanceToPoint(*point) <= .001 for c in rim),
                         "Концы обоих торцов в развёртке")
@@ -95,9 +96,13 @@ def check_flat(com, root, p, cut):
 
 
 def measure(doc, snapshot, record):
+    return measure_rims(doc, snapshot, record, Cone6(), read_planes, Measurement)
+
+
+def measure_rims(doc, snapshot, record, element, read_sections, result):
     basis = record.input["basis"]
     saved = dict(record.input, L=record.seam["width"])
-    values = dict.fromkeys(Cone6.dimensions)
+    values = dict.fromkeys(element.dimensions)
     state, errors, stock, shift = (), {}, None, None
     try:
         com = cad.WindowsCom()
@@ -125,7 +130,7 @@ def measure(doc, snapshot, record):
 
         # The stored lap may no longer fit a manually resized shell.
         # Read the axial intercepts directly from the live stock and cuts.
-        sizes = read_planes(lines("lowerSketch"), lines("sectionSketch"), shell, seam)
+        sizes = read_sections(lines("lowerSketch"), lines("sectionSketch"), shell, seam)
         values.update(sizes, s=shell.thickness)
         if basis == "inner":
             for key in ("D", "d"):
@@ -136,8 +141,7 @@ def measure(doc, snapshot, record):
             width = (min(w for _, w in points)+max(w for _, w in points))/2
             if abs(width-saved["L"]) <= .001:
                 width = saved["L"]
-            p = TiltedCone(sizes["D"], sizes["d"], sizes["H"], sizes["E"], sizes["F"],
-                           seam, shell.thickness, width)
+            p = element.prepare(dict(sizes, basis="outer", s=shell.thickness, L=width)).geometry
             shift = (shell.radius-sizes["D"]/2)/shell.slope-p.datum
             p = replace(p, shift=shift, extra=stock-p.stock-shift)
             check_transition(com, roles["profile"], p.shell)
@@ -151,5 +155,5 @@ def measure(doc, snapshot, record):
     for k, v in values.items():
         if v is not None and k not in changes:
             values[k] = saved[k]
-    return Measurement(**values, basis=basis, stock=stock, shift=shift, fingerprint=state,
+    return result(**values, basis=basis, stock=stock, shift=shift, fingerprint=state,
                        unfolded=snapshot.unfolded, changes=changes, errors=errors)
