@@ -18,8 +18,11 @@ class StraightSection:
         if max(abs(self.C1), abs(self.C2)) >= 90.:
             raise ValueError('Для каждого торца задайте угол между −90° и 90°, исключая границы.')
         lo, hi = self.range_p
-        if not lo+TOL < self.P < hi-TOL:
-            if hi-lo <= 2*TOL:
+        # Decimal dimensions such as (260.1 - 160) / 2 round slightly
+        # outwards. Keep the two equality cases outside the open interval.
+        margin = TOL + 8*math.ulp(max(self.A,self.B,self.L))
+        if not lo+margin < self.P < hi-margin:
+            if hi-lo <= 2*margin:
                 raise ValueError('На стенке не хватает места для полки и перехода. Увеличьте сечение.')
             raise ValueError(f'Шов выходит на скругление. Задайте смещение {self.placement_limits}.')
         if self.low <= TOL:

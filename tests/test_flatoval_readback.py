@@ -43,6 +43,14 @@ class FlatOvalReadback(TestCase):
             with self.assertRaises(ValueError):
                 self.read(p,**change)
 
+    def test_fractional_mm_excludes_both_margins_in_either_basis(self):
+        for basis,delta in [('outer',0.),('inner',4.)]:
+            sizes = nominal(A=160.-delta,B=260.1-delta,basis=basis)
+            for sign in (-1.,1.):
+                with self.subTest(basis=basis,sign=sign),self.assertRaises(ValueError):
+                    FlatOvalPipe().prepare(dict(sizes,P=sign*44.049))
+                FlatOvalPipe().prepare(dict(sizes,P=sign*44.0489999))
+
     def test_record_actual_sizes_and_inner_dimensions(self):
         element = FlatOvalPipe()
         catalog = application_catalog()
