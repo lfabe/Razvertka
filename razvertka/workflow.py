@@ -30,7 +30,7 @@ def _check_created(context, result, record, element, params):
 
 def create(session, key, inputs, flat, *, catalog=None):
     catalog = catalog or application_catalog()
-    element = catalog.get(key)
+    element = catalog.for_command(key)
     if inputs is None:
         return None
     params = prepare_inputs(element, inputs, flat)

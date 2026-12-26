@@ -8,17 +8,18 @@ from razvertka.elements.cylinder_02.model import apply_cut, build_trimmed, flat_
 from ruled_lap_v24 import check_bodies, checked, coords, model_objects
 
 
-def trim(com, context, part, p, roles):
+def trim(com, context, part, p, roles, *,
+         names=("Верхний срез", "Поворот нижнего среза", "Нижний срез")):
     q = com.query
     apply_cut(com, context, part, p, roles, "slope", part.DefaultObject(2),
-              p.contour(False), "Верхний срез")
+              p.contour(False), names[0])
     context.session.assert_current()
     if not context.before:
         planes = q(part, "IAuxiliaryGeomContainer").Planes3D
         plane = q(planes.Add(15), "IPlane3DByAngle")
         plane.BasePlane = part.DefaultObject(2)
         plane.BaseLine = part.DefaultObject(73)
-        plane.Name = "Поворот нижнего среза"
+        plane.Name = names[1]
         roles["lowerPlane"] = q(plane, "IModelObject")
     else:
         plane = q(roles["lowerPlane"], "IPlane3DByAngle")
@@ -26,7 +27,7 @@ def trim(com, context, part, p, roles):
     plane.Angle = p.rotation
     checked(plane.Update() and plane.Valid, "Поворот плоскости среза")
     apply_cut(com, context, part, p, roles, "lower", plane,
-              p.contour(True), "Нижний срез")
+              p.contour(True), names[2])
 
 
 def check_folded(com, part, roles, p):

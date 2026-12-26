@@ -1,6 +1,7 @@
 """Shared API7 storage primitives and the standalone part reader/writer."""
 from typing import Dict, Optional
 
+from razvertka.catalog import application_catalog
 from razvertka.record import Record, decode, encode
 
 
@@ -46,8 +47,15 @@ def _revision_variable(part):
     return WindowsCom().query(part, "IFeature7").Variable(False, False, REVISION)
 
 
+def _standalone(record, catalog):
+    element = (catalog or application_catalog()).get(record.element)
+    if getattr(element, "member_only", False):
+        raise StorageError("Отсутствует запись о принадлежности звена комплекту.")
+
+
 def _current(part, raw, catalog=None):
     base = decode(raw, catalog=catalog)
+    _standalone(base, catalog)
     variable = _revision_variable(part)
     if variable is None:
         return base, None
@@ -114,6 +122,7 @@ def write_record(doc, record: Record, *, catalog=None) -> None:
     if doc.ReadOnly:
         raise StorageError("Деталь открыта только для чтения.")
     raw = encode(record, catalog=catalog)
+    _standalone(record, catalog)
     resolve_roles(doc, record, catalog=catalog)
     part, _ = _context(doc)
     manager = doc.UserDataStoragesMng

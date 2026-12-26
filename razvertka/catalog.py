@@ -95,7 +95,13 @@ class Catalog:
         return self._elements[key]
 
     def list_ready(self) -> Tuple[Element | Composite, ...]:
-        return tuple(self._elements.values())
+        return tuple(e for e in self._elements.values() if not getattr(e,"member_only",False))
+
+    def for_command(self,key):
+        element = self.get(key)
+        if getattr(element,"member_only",False):
+            raise ValueError("Связанное звено доступно только в составе комплекта.")
+        return element
 
 
 def application_catalog() -> Catalog:
@@ -117,6 +123,7 @@ def application_catalog() -> Catalog:
     from razvertka.elements.shaped_polygon.adapter import PolygonPipe
     from razvertka.elements.shaped_flatoval.adapter import FlatOvalPipe
     from razvertka.elements.tee_01.adapter import Tee1
+    from razvertka.elements.tee_02.leg import CornerCylinder
     from razvertka.elements.transition_01.adapter import Transition1
     from razvertka.elements.transition_02.adapter import Duck
     from razvertka.elements.transition_round_rect.adapter import Transition2
@@ -143,6 +150,7 @@ def application_catalog() -> Catalog:
     catalog.register(Transition1())
     catalog.register(Transition2())
     catalog.register_composite(Tee1())
+    catalog.register(CornerCylinder())
     return catalog
 
 

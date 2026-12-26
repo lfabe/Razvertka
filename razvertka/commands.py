@@ -115,7 +115,7 @@ def _command(session, mode, ask, catalog=None):
         if editing and key != before.record.element:
             return Result("INVALID_INPUT", "При изменении нельзя заменить тип детали.", True)
         try:
-            element = registry.get(key)
+            element = registry.for_command(key)
             if registry.kind(key) == "composite":
                 from razvertka.composite.commands import backend_for, kit_result, run_kit
                 if editing or flat is not False or outputs:

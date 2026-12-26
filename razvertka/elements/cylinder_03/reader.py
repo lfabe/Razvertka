@@ -52,6 +52,19 @@ def read_sections(first, second, stock, radius, thickness):
     return upper + lower - stock, a1, a2, 0. if 360.-a3 < 1e-9 else a3, shift
 
 
+def read_sketches(com, snapshot, base):
+    sections = []
+    for role in ("slope", "lower"):
+        cut = com.query(snapshot.roles[role+"Cut"], "ICutExtrusion")
+        check_depth(cut, base.diameter/2 + base.thickness)
+        feature = com.query(snapshot.roles[role+"Sketch"], "IFeature7")
+        edges = model_objects(com, feature, 7, "IEdge")
+        if not all(e.IsSketchEdge and e.IsStraight for e in edges):
+            raise ValueError("Проверьте отрезки обоих эскизов срезов.")
+        sections.append([(coords(e.GetPoint(True)), coords(e.GetPoint(False))) for e in edges])
+    return sections
+
+
 def measure(snapshot, record):
     basis = record.input["basis"]
     saved = dict(record.input, L=record.seam["width"])
@@ -64,15 +77,7 @@ def measure(snapshot, record):
         base = read_profile(shell_arcs(com, snapshot, raw), raw, basis)
         for key in ("D", "s", "L", "B"):
             values[key] = raw[key]
-        sections = []
-        for role in ("slope", "lower"):
-            cut = com.query(snapshot.roles[role+"Cut"], "ICutExtrusion")
-            check_depth(cut, base.diameter/2 + base.thickness)
-            feature = com.query(snapshot.roles[role+"Sketch"], "IFeature7")
-            edges = model_objects(com, feature, 7, "IEdge")
-            if not all(e.IsSketchEdge and e.IsStraight for e in edges):
-                raise ValueError("Проверьте отрезки обоих эскизов срезов.")
-            sections.append([(coords(e.GetPoint(True)), coords(e.GetPoint(False))) for e in edges])
+        sections = read_sketches(com, snapshot, base)
         h, a1, a2, a3, shift = read_sections(*sections, raw["H"], base.diameter/2, base.thickness)
         values.update(H=h, A1=a1, A2=a2, A3=a3)
         DoubleCut(base.diameter, h, base.thickness, base.lap, a1, a2, a3, values["B"])

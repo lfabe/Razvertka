@@ -137,7 +137,7 @@ def check_folded(com, part, roles, p):
     return check_contact(com, part, p)
 
 
-def check_contact(com, part, p, extra_angles=()):
+def check_contact(com, part, p, extra_angles=(), *, height_at=None):
     faces = model_objects(com, com.query(part, "IFeature7"), 6, "IFace")
     walls = [f for f in faces if f.IsCylinder]
     radius, b = p.diameter/2, math.radians(p.seam_angle)
@@ -147,8 +147,9 @@ def check_contact(com, part, p, extra_angles=()):
     angles = [b + p.lap/radius*i/40 for i in range(41)]
     for t in (*angles, *extra_angles):
         x, y = radius*math.cos(t), radius*math.sin(t)
+        height = p.height_at(x) if height_at is None else height_at(x,y)
         for factor in (0., .5, 1.):
-            z = p.stock-factor*p.height_at(x)
+            z = p.stock-factor*height
             pair = {j for j in pair if 0 <= walls[j].GetDistanceToPoint(x, y, z) <= TOL}
             checked(len(pair) >= 2, "Контакт нахлёста от прямого до косого торца")
     checked(len(pair) == 2, "Две поверхности контакта нахлёста")
