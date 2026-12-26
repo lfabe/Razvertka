@@ -95,7 +95,7 @@ def spans_on_lip(com, faces, p, frame=None):
     lip = min(pair, key=lambda f:f.GetArea(0))
     spans = []
     edges = lip.LimitingEdges
-    cad.checked(isinstance(edges, (tuple, list)) and len(edges) >= COUNT,
+    cad.checked(isinstance(edges, (tuple, list)) and (frame is not None or len(edges) >= COUNT),
                 "Проверьте кромку нахлёста и пересекающие её операции")
     for raw in edges:
         e = com.query(raw, "IEdge")
@@ -103,16 +103,31 @@ def spans_on_lip(com, faces, p, frame=None):
             continue
         c = e.MathCurve
         a, b = c.ParamMin, c.ParamMax
-        samples = []
-        for i in range(9):
-            x, y, z = cad.coords(c.GetPoint(a+(b-a)*i/8))
+        def sample(t):
+            x, y, z = cad.coords(c.GetPoint(t))
             if frame is not None:
                 x,y,z = frame.inverse((x,y,z))
             r = p.bottom/2-p.k*z
             width = r*math.remainder(math.atan2(y, x-p.u*z)-p.b, math.tau)
-            samples.append((z, width, math.hypot(x-p.u*z, y)-r))
-        if abs(samples[-1][0]-samples[0][0]) > .001:
-            spans.append(sorted(samples))
+            return z,width,math.hypot(x-p.u*z,y)-r
+
+        first,last = sample(a),sample(b)
+        if abs(first[0]-last[0]) <= .001:
+            continue
+        intervals = 1
+        if frame is not None:
+            # v24 can merge neighbouring line cuts on a small transition.
+            # Invert the logarithmic height spacing in trim.cut_path. Keep
+            # both endpoints of every actual edge and eight steps per span.
+            def index(z):
+                return round(COUNT*math.log1p(-2*p.k*z/p.bottom)/math.log(p.top/p.bottom))
+            intervals = abs(index(last[0])-index(first[0]))
+            cad.checked(1<=intervals<=COUNT, "Границы участков подрезки")
+        n = 8*intervals
+        samples = [first,*(sample(a+(b-a)*i/n) for i in range(1,n)),last]
+        if first[0]>last[0]:
+            samples.reverse()
+        spans.extend(samples[i:i+9] for i in range(0,n,8))
     cad.checked(len(spans) == COUNT, "Полная подрезка нахлёста")
     return sorted(spans)
 

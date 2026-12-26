@@ -7,6 +7,11 @@ from razvertka.elements.transition_01.geometry import Transition, Layout
 
 
 class TransitionGuideTests(TestCase):
+    def test_small_height_message_does_not_confuse_corner_offset_with_X(self):
+        with self.assertRaisesRegex(ValueError,'Увеличьте H'):
+            Layout(Transition(H=150.,X=0.,Y=0.))
+        Layout(Transition(H=150.,X=20.,Y=0.))
+
     def test_round_trip_between_rectangle_and_circle(self):
         p = Transition()
         t = Layout(p)

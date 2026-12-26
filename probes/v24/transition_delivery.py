@@ -14,6 +14,8 @@ VERSION = '0.19.0'
 INITIAL = dict(basis='outer',**vars(Transition1.defaults))
 CASES = ((INITIAL,False),
          (dict(INITIAL,X=15.,Y=-10.,A=320.,B=260.,D=220.,H=540.,R=56.,F=55.,L=7.),True))
+SMALL = ((dict(INITIAL,A=90.,B=75.,D=50.,H=300.,R=18.,s=1.,L=2.),False),
+         (dict(INITIAL,A=100.,B=80.,D=56.,H=215.,X=-4.,Y=2.,R=19.,F=138.,s=1.,L=2.5),False))
 
 
 def verify_rows(rows,element,cases):
@@ -87,9 +89,20 @@ def verify(report):
     verify_section(report,VERSION,Transition1(),CASES,verify_rows=verify_rows)
 
 
+def verify_small(report):
+    verify_section(report,VERSION,Transition1(),SMALL,verify_rows=verify_rows)
+
+
+def run_small(driver=None):
+    return run_section(VERSION,'I221S',Transition1(),SMALL,driver,measure=measure,verify_rows=verify_rows)
+
+
 def run(driver=None):
     return run_section(VERSION,'I221',Transition1(),CASES,driver,measure=measure,verify_rows=verify_rows)
 
 
 if __name__=='__main__':
-    raise SystemExit(run())
+    import argparse
+    cli = argparse.ArgumentParser()
+    cli.add_argument('--small',action='store_true')
+    raise SystemExit(run_small() if cli.parse_args().small else run())

@@ -43,16 +43,22 @@ def recover(layout_type,profiles,rulings,s):
     # Thirteen of the seventeen arcs have the unmodified corner radius.
     r = median(seg.radius_at() for seg in rect if seg.arc)
     d += 2*RELIEF
-    f = _azimuth(rulings[i],center)
+    # The seven decimals of a stored ruling fingerprint are sufficient to
+    # identify the arc, but can change the azimuth on a small opening.
+    origins = [pt for seg in circle if seg.arc and dist(seg.center,center)<=TOL
+               for pt in (seg.start,seg.end) if dist(pt,rulings[i][:2])<=TOL]
+    if len(origins)!=1:
+        raise ValueError('Не определено начало шва на круглом торце.')
+    f = _azimuth(origins[0],center)
     # The final arc belongs to the untrimmed stock. Its own centre differs
     # from that of the circle. The split angle gives the intended lap.
     start,end = rulings[i-4],rulings[i-2]
-    last = [seg for seg in circle if seg.arc and any(
-        dist(p,start[:2])<=TOL and dist(q,end[:2])<=TOL
-        for p,q in ((seg.start,seg.end),(seg.end,seg.start)))]
+    last = [_azimuth(p,seg.center) for seg in circle if seg.arc
+            for p,q in ((seg.start,seg.end),(seg.end,seg.start))
+            if dist(p,start[:2])<=TOL and dist(q,end[:2])<=TOL]
     if len(last)!=1:
         raise ValueError('Не определена площадка подрезки нахлёста.')
-    delta = (_azimuth(start,last[0].center)-f)%tau
+    delta = (last[0]-f)%tau
     width = d*delta/(2*SPLIT_FRACTION)
     t = layout_type(Transition(a,b,d,rulings[1][2],x,y,r,degrees(f)%360.,s,width))
     for expected,seen in zip(t.profiles,profiles):

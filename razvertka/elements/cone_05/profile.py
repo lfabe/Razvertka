@@ -43,7 +43,7 @@ def lip_circle(p, *, native=False):
     # Move the supporting circle outwards by the error bound so that
     # the fitted lip cannot enter the outer wall. Budget half the tolerance.
     if 2*error > .0005:
-        raise ValueError("Не подтверждён контакт кромок. Уменьшите смещение X или увеличьте H.")
+        raise ValueError("Не подтверждён контакт кромок. Увеличьте H или уменьшите нахлёст L.")
     if u and bound*half**2/2 >= p.top/2*math.sin(math.radians(.2)):
         raise ValueError("Недостаточно запаса для подрезки нахлёста.")
     return Lip(start, end, center, s*w+second+error, 2*error)

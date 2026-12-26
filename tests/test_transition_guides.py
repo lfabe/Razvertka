@@ -13,6 +13,15 @@ def reversed_wire(w):
 
 
 class TransitionReadTests(TestCase):
+    def test_rounded_rulings_do_not_shift_a_small_seam(self):
+        p = Transition(A=90.,B=75.,D=50.,H=300.,R=18.,F=48.,s=1.,L=2.)
+        t = Layout(p)
+        raw = [(*[round(v,7) for v in x],0.) for x in guide_points(t)]
+        seen = recover(Layout,[reversed_wire(w) for w in t.profiles],raw,p.s)
+        self.assertEqual(Transition1.differences(vars(p),vars(seen.inputs),'outer'),{})
+        self.assertAlmostEqual(seen.inputs.F,p.F,places=10)
+        self.assertAlmostEqual(seen.inputs.L,p.L,places=10)
+
     def test_actual_sizes_from_mixed_curves_and_rulings(self):
         for f in (48.,139.,221.,321.):
             p = Transition(X=15.,Y=-10.,A=320.,B=260.,D=220.,H=540.,R=56.,s=2.,F=f,L=7.)
