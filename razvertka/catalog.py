@@ -127,7 +127,7 @@ def application_catalog() -> Catalog:
     from razvertka.elements.tee_02.leg import CornerCylinder
     from razvertka.elements.tee_03.legs import Run, Tap
     from razvertka.elements.tee_03.adapter import Tee3
-    from razvertka.elements.tee_04.adapter import Leg
+    from razvertka.elements.tee_04.adapter import Leg, Tee4
     from razvertka.elements.transition_01.adapter import Transition1
     from razvertka.elements.transition_02.adapter import Duck
     from razvertka.elements.transition_round_rect.adapter import Transition2
@@ -160,6 +160,7 @@ def application_catalog() -> Catalog:
     catalog.register(Tap())
     catalog.register(Leg())
     catalog.register_composite(Tee3())
+    catalog.register_composite(Tee4())
     return catalog
 
 

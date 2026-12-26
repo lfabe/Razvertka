@@ -77,6 +77,10 @@ class Tee4(RoundKit):
     seam_rotates_member = True
     fields = ('D','d','Lp','Ar','s','L','B1','B2')
 
+    def form(self,measurement=None):
+        from .form import ForkForm
+        return ForkForm(self,measurement)
+
     def suffixes(self,inputs=None):
         return {k:v.lower() for k,v in TITLES.items()}
 

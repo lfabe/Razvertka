@@ -3,13 +3,12 @@ import math
 
 from razvertka.elements.tee_03.adapter import Tee3
 from razvertka.elements.tee_03.legs import Run,Tap
-from razvertka.kompas_v24.session import connect
 from tests.branch_cases import inset,seated
 from .branch_trial import measure
-from .duck_acceptance import _dimensions,_files,_near
-from .duck_probe import launch,require
-from .release import command,connected,run_release,verify_package
-from .tee_trial import paths
+from .duck_acceptance import _near
+from .duck_probe import require
+from .release import run_release
+from .paired_delivery import verify_pair,verify_steps,run_steps
 
 
 VERSION = '0.23.0'
@@ -19,24 +18,7 @@ STEPS = (('created',None,inset(),[1,1]),
 
 
 def verify_row(row,v,revision,active,local,first):
-    _dimensions(row['actual'],v,'Врезка')
-    _files(row['hashes'],('root','run','tap'))
-    require(row['active']==active and row['local']==local and row['revision']==revision
-            and row['paths']==3 and row['code']==('CREATED' if revision==1 else 'UPDATED'),
-            'Вкладка, результат и ревизии')
-    for k,count in (('instances',3),('occurrences',2)):
-        require(len(row[k])==len(set(row[k]))==count and all(row[k]),'Повтор связей')
-    require(all(first[k]==row[k] for k in ('instances','occurrences','operations'))
-            and row['operations'].keys()=={'run','tap'},'Потеряны связи звеньев или операции')
-    for role,types in (('run',Run.role_types),('tap',Tap.role_types)):
-        ops = row['operations'][role]
-        require(ops.keys()==types.keys() and len(set(ops.values()))==len(ops) and all(ops.values()),
-                'Потеряны связи врезки')
-    require(len(row['contacts'])==2 and all(_near(x,v['L']) for x in row['contacts']),
-            'Изменился нахлёст')
-    require(len(row['errors'])==2 and all(_near(x,0.) and x>=0 for x in row['errors'])
-            and not row['warnings'],'Ошибка контакта')
-    require(set(row['flat'])==({'run','tap'} if active=='root' else {active}),'Состав развёрток')
+    verify_pair(row,v,revision,active,local,first,dict(run=Run.role_types,tap=Tap.role_types))
     d,r,s = v['D'],v['d'],v['s']
     a = math.radians(v['A'])
     q = r/2+v['L4']+s*math.cos(a)/2 if v['N']==1 else r/2-s-s*math.cos(a)/2
@@ -55,28 +37,11 @@ def verify_row(row,v,revision,active,local,first):
 
 
 def verify_delivery(report):
-    try:
-        verify_package(report,VERSION)
-        evidence = report['installed_rtw']
-        for n,(name,role,v,local) in enumerate(STEPS,1):
-            verify_row(evidence[name],v,n,role or 'root',local,evidence['created'])
-    except (KeyError,TypeError,AttributeError) as exc:
-        raise ValueError(f'Неполная проверка тройника {exc}') from exc
+    verify_steps(report,VERSION,STEPS,verify_row)
 
 
 def trial(app,folder,library,driver):
-    folder.mkdir()
-    e = Tee3()
-    files = paths(folder,e,e.title)
-    evidence = {}
-    with connected(app,library) as lib:
-        for n,(name,role,v,local) in enumerate(STEPS,1):
-            status,count,active = command(app,lib,files,role,'UPDATED' if role else 'CREATED',driver)
-            with connect(launch(app)):
-                row = measure(app,files,e,dict(code=status,paths=count,active=active))
-            verify_row(row,v,n,role or 'root',local,evidence.get('created',row))
-            evidence[name] = row
-    return evidence
+    return run_steps(app,folder,library,driver,Tee3(),STEPS,measure,verify_row)
 
 
 def run(driver=None):

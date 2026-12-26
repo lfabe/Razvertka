@@ -54,6 +54,7 @@ class StandaloneTests(unittest.TestCase):
             'elements.tee_01': 'adapter form geometry reader',
             'elements.tee_02': 'adapter form geometry leg model reader',
             'elements.tee_03': 'adapter form geometry joint legs model reader',
+            'elements.tee_04': 'adapter form geometry joint reader',
             'elements.cone_05': 'adapter form geometry reader profile development model trim',
             'elements.cone_06': 'adapter form geometry reader',
             'kompas_v24': 'session assembly kit_backend kit_session kit_storage section',
