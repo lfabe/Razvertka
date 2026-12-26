@@ -28,19 +28,22 @@ class Step:
     height: float
 
 
-def _rim(member, normal, inner):
-    # Unstretch the common ellipse to the circular cross section. Angular zero
-    # is along the in-plane tangent (-ny,nx,0), positive towards assembly +Z.
+def _rim(member, normal, inner, across=(0.,0.,1.)):
+    # Compress the ellipse along the tangent. The transverse axis is
+    # shared by both cross sections and lies in the cutting plane.
     pose = member.pose
-    tangent = (-normal[1], normal[0], 0.)
+    x,y,z = across
+    u,v,w = normal
+    tangent = (y*w-z*v,z*u-x*w,x*v-y*u)
     cosine = abs(math.sumprod(normal, pose.z))
-    if cosine <= 0 or abs(normal[2]) > 1e-9:
+    if (not 0 < cosine <= 1.+1e-9 or abs(math.hypot(*across)-1.)>1e-9
+            or abs(math.sumprod(normal,across))>1e-9 or abs(math.sumprod(pose.z,across))>1e-9):
         raise KitError('UNVERIFIED_JOINT', 'Не определён базис торца.', member.role)
 
     def project(axis):
         return (math.sumprod(axis, tangent) * cosine
                 - math.sumprod(axis, normal) * math.sumprod(pose.z, tangent)
-                * math.copysign(1., math.sumprod(normal, pose.z)), axis[2])
+                * math.copysign(1., math.sumprod(normal, pose.z)), math.sumprod(axis,across))
     x, y = project(pose.x), project(pose.y)
 
     def xy(point):
@@ -107,8 +110,15 @@ def seam_steps(layout, joint, *, inner=False):
     roles = (joint.first, joint.second)
     if 'P' in members[joint.first].inputs:
         return _linear_steps(members[joint.first],members[joint.second],joint.normal,inner)
-    rims = [_rim(members[r], joint.normal, inner) for r in roles]
-    begin_cut,end_cut = (math.pi/2,3*math.pi/2) if isinstance(joint,HalfJoint) else (0.,math.tau)
+    if isinstance(joint,HalfJoint):
+        if not 0<=joint.start<=180:
+            raise KitError('UNVERIFIED_JOINT','Не подтверждена рабочая половина стыка.')
+        begin_cut = math.radians(joint.start)
+        end_cut = begin_cut+math.pi
+        across = joint.across
+    else:
+        begin_cut,end_cut,across = 0.,math.tau,(0.,0.,1.)
+    rims = [_rim(members[r],joint.normal,inner,across) for r in roles]
     cuts = sorted({begin_cut, end_cut, *(t for arcs in rims for a in arcs for t in a[:2])})
     steps = []
     for lo, hi in zip(cuts, cuts[1:]):

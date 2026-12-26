@@ -10,7 +10,6 @@ from razvertka.composite.create import create
 from razvertka.composite.edit import edit
 from razvertka.composite.inspect import capture,validate_change
 from razvertka.composite.model import KitError
-from razvertka.elements.cylinder_04 import model
 from razvertka.elements.tee_01.adapter import Tee1
 from razvertka.kompas_v24.kit_storage import read_envelope
 from razvertka.kompas_v24.session import connect
@@ -41,7 +40,13 @@ def flatten(app,path,member,m):
         unfold = api.query(top,'ISheetMetalContainer').SheetMetalBendUnfoldParameters
         child = read_envelope(doc)
         objects = resolve_roles(doc,child.record)
-        p = replace(application_catalog().get(member.key).unpack(child.record).geometry,margin=m.margin)
+        p = application_catalog().get(member.key).unpack(child.record).geometry
+        if member.key=='tee.02.leg':
+            from razvertka.elements.tee_02 import model
+            p = replace(p,shift=m.shift)
+        else:
+            from razvertka.elements.cylinder_04 import model
+            p = replace(p,margin=m.margin)
         require(child.role==member.role and not unfold.Unfold and root.Valid,'Проверьте звено')
         model.check_folded(api,top,objects,p)
         unfold.Unfold = True
@@ -90,14 +95,20 @@ def verify_row(row,element,expected,revision,active,local,first):
     if expected['basis']=='inner':
         d += 2*s
     width = math.pi*(d-s)+math.atan(.35)*s+expected['L']*(1+s/d)
-    a = math.radians(expected['A']/2)
-    directions = ((0.,1.),(-math.sin(a),-math.cos(a)),(math.sin(a),-math.cos(a)))
-    for i,(role,(x,y)) in enumerate(zip(order,directions),1):
+    spatial = element.key=='tee.02'
+    if spatial:
+        directions = ((0.,0.,1.),(0.,-1.,0.),(1.,0.,0.))
+    else:
+        a = math.radians(expected['A']/2)
+        directions = ((0.,1.,0.),(-math.sin(a),-math.cos(a),0.),(math.sin(a),-math.cos(a),0.))
+    for i,(role,axis) in enumerate(zip(order,directions),1):
         length = expected[f'L{i}']
-        require(math.dist(row['ends'][role],(x*length,y*length,0.))<=.001,'Положение торца')
+        require(math.dist(row['ends'][role],tuple(t*length for t in axis))<=.001,'Положение торца')
         if role in row['flat']:
             thickness,blank,height = row['flat'][role]
-            require(_near(thickness,s) and _near(blank,width) and _near(height,length),'Габарит листа')
+            # All spatial test samples keep the 315° peak off the seam.
+            high = length+d/(2*math.sqrt(2)) if spatial else length
+            require(_near(thickness,s) and _near(blank,width) and _near(height,high),'Габарит листа')
     require(row['warnings'] and all('Неперекрытый выступ' in w for w in row['warnings']),
             'Предупреждения о разнесённых швах')
 

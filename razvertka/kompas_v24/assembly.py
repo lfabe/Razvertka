@@ -417,7 +417,7 @@ def _interior_cut(api, face, nz):
 def _section(api, part, member, layout, pose):
     role = member.role
     p = application_catalog().get(member.key).prepare(dict(member.inputs)).geometry
-    branch = member.key == 'cylinder.04'
+    branch = member.key in ('cylinder.04','tee.02.leg')
     ends = _branch_ends(layout,member,pose) if branch else _ends(layout, member, pose, p)
     feat = api.query(part, 'IFeature7')
     faces = model_objects(api, feat, 6, 'IFace')
@@ -531,12 +531,16 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
         second, r2 = sections[b]
         error = _separation(first[i], second[i])
         _match_section(joint,actual[a].pose,actual[b].pose,r1,r2)
+        reference = 'от касательной в XY к +Z'
+        if layout.key=='tee.02':
+            across = next(m.role for m in layout.members if m.role not in (a,b))
+            reference = f'от касательной к оси звена {across[-1]}'
         for inner, side in ((False, 'снаружи'), (True, 'изнутри')):
             for step in seam_steps(layout, joint, inner=inner):
                 if classify(step.height, False, error) == 'STEP':
                     location = (f'от {step.start:.4f} до {step.end:.4f} мм по Z'
                                 if len(r1)>2 else
-                                f'{step.start:.3f}°–{step.end:.3f}° от касательной в XY к +Z')
+                                f'{step.start:.3f}°–{step.end:.3f}° {reference}')
                     warnings.append(f'Стык {i+1}, {labels[step.role]}. '
                                     f'Неперекрытый выступ {side} до {step.height:.4f} мм, {location}.')
     _require(read_envelope(h.document) == stored and view.read(root, path) == actual,

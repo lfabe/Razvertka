@@ -70,7 +70,9 @@ class Joint:
 
 @dataclass(frozen=True)
 class HalfJoint(Joint):
-    """A radial joint occupying the negative tangent half of its ellipse."""
+    """Half an ellipse, measured from the tangent towards the transverse axis."""
+    across: Point = (0.,0.,1.)
+    start: float = 90.
 
 
 @dataclass(frozen=True)
