@@ -106,12 +106,21 @@ def _plan(c,t,w,top,h):
         c.create_line(px-6,py,px+6,py,fill=GUIDE)
         c.create_line(px,py-6,px,py+6,fill=GUIDE)
     c.create_line(*point(*t.rect),*point(*t.circle),fill=GUIDE,dash=(3,3))
-    c.create_line(a,b-12,d,b-12,fill=INK,arrow='both')
-    c.create_text((a+d)/2,b-23,text='A',fill=INK)
-    c.create_line(a-12,b,a-12,e,fill=INK,arrow='both')
-    c.create_text(a-24,(b+e)/2,text='B',fill=INK)
-    c.create_line(d-.29*scale*p.R,b+.29*scale*p.R,d+13,b-10,fill=INK)
-    c.create_text(d+21,b-10,text='R',fill=INK)
+    # Keep dimension lines outside both openings, including an offset
+    # circle surrounding the entire rectangular section.
+    ax,ay,rx = min(a,cx-r)-12,min(b,cy-r)-12,max(d,cx+r)+14
+    if ay<b-13:
+        for px in (a,d):
+            c.create_line(px,b-2,px,ay-3,fill=GUIDE)
+    if ax<a-13:
+        for py in (b,e):
+            c.create_line(a-2,py,ax-3,py,fill=GUIDE)
+    c.create_line(a,ay,d,ay,fill=INK,arrow='both')
+    c.create_text((a+d)/2,ay-11,text='A',fill=INK)
+    c.create_line(ax,b,ax,e,fill=INK,arrow='both')
+    c.create_text(ax-12,(b+e)/2,text='B',fill=INK)
+    c.create_line(d-.29*scale*p.R,b+.29*scale*p.R,rx,ay+3,fill=INK)
+    c.create_text(rx+9,ay+3,text='R',fill=INK)
     endpoints = [point(*wire[0].start) for wire in t.profiles]
     c.create_line(*endpoints[0],*endpoints[1],fill=LAP,width=3)
     for px,py in endpoints:

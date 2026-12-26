@@ -204,7 +204,7 @@ def _inspect(doc, roles, record):
     bends = {k for k in nested[shell] if objects[k][0] == BEND}
     unfolds = {k for k in root if objects[k][0] == UNFOLD}
     state_ok = not flat if "tip" in required else params.IsCreated
-    transition = required is ECCENTRIC_TYPES and record.element=='transition.01'
+    transition = required is ECCENTRIC_TYPES and record.element in ('transition.01','transition.03')
     bend_count = 5 if required is ECCENTRIC_TYPES else 4
     if transition:
         bend_count = 17

@@ -86,8 +86,9 @@ class Layout:
         if not 0. <= p.F < 360.:
             raise ValueError('Угол F должен быть от 0° до 360° без правой границы.')
         self.height = p.H
-        self.circle = (p.X,p.Y)
-        self.rect = (0.,0.)
+        origins = ((0.,0.),(p.X,p.Y))
+        self.circle = origins[self.round_index]
+        self.rect = origins[1-self.round_index]
         centers = tuple((self.rect[0]+i*(p.A/2-p.R),self.rect[1]+j*(p.B/2-p.R))
                         for i,j in CORNERS)
         quadrant = int(p.F//90)
@@ -127,25 +128,29 @@ class Layout:
                 raise ValueError('Слишком короткая кромка. Измените F, R или длину нахлёста.')
             return pieces
 
-        return (section(wires[1],centers,p.R,False),
-                section(wires[0],(self.circle,)*4,p.D/2,True))
+        rectangle = section(wires[1],centers,p.R,False)
+        circle = section(wires[0],(self.circle,)*4,p.D/2,True)
+        return (rectangle,circle) if self.round_index else (circle,rectangle)
+
+    def _axial(self,z):
+        return self.height-z if self.round_index else z
 
     def contact(self,z,fraction):
         x,y,_ = self.cone.contact(z,fraction)
         u,v = _turn((x,y),self.rotation)
-        return u+self.circle[0],v+self.circle[1],self.height-z
+        return u+self.circle[0],v+self.circle[1],self._axial(z)
 
     def inverse(self,point):
         x,y,z = point
         a,b = _turn((x-self.circle[0],y-self.circle[1]),-self.rotation)
-        return a,b,self.height-z
+        return a,b,self._axial(z)
 
     @property
     def normal(self):
         p = self.cone
         x,y = cos(p.b),sin(p.b)
         a,b = _turn((x,y),self.rotation)
-        c = p.u*x-p.k
+        c = (p.u*x-p.k) if self.round_index else (p.k-p.u*x)
         return tuple(v/hypot(1.,c) for v in (a,b,c))
 
     @property
