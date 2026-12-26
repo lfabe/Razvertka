@@ -7,7 +7,7 @@ from .files import check_files, component, inspect_path, require
 from .inspect import _read, assert_fresh
 from .journal import _identity, _stamp, pending
 from .model import Outcome
-from .records import Child, Root, dump, match
+from .records import Child, Root, dump, element_for, match
 from .recovery import readback
 
 
@@ -125,8 +125,6 @@ def _apply(backend, before, change, journal):
 
 
 def repair(backend, missing: BrokenLink, candidate, confirm) -> Outcome:
-    from razvertka.elements.transition_02.adapter import Duck
-
     if candidate is None:
         return Outcome('CANCELLED', None, (), None)
     if missing.kind == 'file':
@@ -148,7 +146,8 @@ def repair(backend, missing: BrokenLink, candidate, confirm) -> Outcome:
             if missing.kind != 'file':
                 require(backend.selected(missing) == candidate,
                         'Изменилось выделение в дереве.', 'STALE_SNAPSHOT')
-            snap = _read(backend, Duck(), origin, path, repair=change)
+            element = element_for(missing.root.key, missing.root.algorithm)
+            snap = _read(backend, element, origin, path, repair=change)
             require(snap.root == missing.root and all(not sha or snap.states[r].sha256 == sha
                     for r,sha in missing.hashes), 'Изменились исходные файлы.', 'STALE_SNAPSHOT')
             _verify(snap)

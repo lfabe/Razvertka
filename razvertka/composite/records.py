@@ -8,13 +8,19 @@ from types import MappingProxyType
 from typing import Mapping
 from uuid import UUID
 
-from razvertka.elements.transition_02.geometry import solve as solve_duck
 from razvertka.record import Record, decode, encode
 from .model import KitError, Pose
 
 
-# A layout defines the complete role -> element contract for its algorithm.
-_LAYOUTS = {('transition.02', 1): solve_duck}
+def element_for(key, algorithm):
+    """Resolve the persisted contract even during recovery, before normal routing."""
+    from razvertka.elements.elbow_01.adapter import Elbow
+    from razvertka.elements.transition_02.adapter import Duck
+
+    for kind in (Duck, Elbow):
+        if type(algorithm) is int and key == kind.key and algorithm == kind.algorithm:
+            return kind()
+    raise KitError('INVALID_RECORD', 'Неизвестный тип или алгоритм узла.')
 
 
 @dataclass(frozen=True)
@@ -113,13 +119,12 @@ def _pose(pose, role):
 
 
 def _root(root):
-    _require(type(root.algorithm) is int and _text(root.key)
-             and (root.key, root.algorithm) in _LAYOUTS, "Неизвестный тип или алгоритм узла.")
+    element = element_for(root.key, root.algorithm)
     _require(_uuid(root.instance), "Неверный UUID сборки.")
     inputs = dict(root.inputs)
     _require(all(type(k) is str and (type(v) is str if k == 'basis' else _number(v))
                  for k, v in inputs.items()), "Неверный формат параметров сборки.")
-    layout = _LAYOUTS[root.key, root.algorithm](inputs)
+    layout = element.prepare(inputs)
     expected = {member.role: member.key for member in layout.members}
     instances, files, occurrences = {root.instance}, set(), set()
     for link in root.links:

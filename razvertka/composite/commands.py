@@ -49,14 +49,14 @@ def run_kit(backend, element, before, inputs: dict, ask) -> Outcome:
             for k, v in inputs.items()), 'Неверные параметры комплекта.', 'INVALID_INPUT')
     inputs = inputs.copy()
     if before is None:
-        element.prepare(inputs)
+        layout = element.prepare(inputs)
         destination = ask('destination', element.title)
         if destination is None:
             return _CANCEL
         require(isinstance(destination, tuple) and len(destination) == 2 and isinstance(destination[0], Path),
                 'Выберите папку и имя комплекта.', 'INVALID_INPUT')
         parent, name = destination
-        files = file_set(parent, name, element.suffixes())
+        files = file_set(parent, name, element.suffixes(layout.inputs))
         text = 'Создать новую папку и сохранить комплект?'
     else:
         layout = validate_change(before, inputs)
@@ -98,7 +98,8 @@ def _edit(backend, element, ask):
             raise KitError(failure.code, f'{exc} {failure}', failure.role) from failure
     if before.origin != 'root':
         # Block inconsistent neighbours before displaying a seam-only form.
-        validate_change(before, {k: before.actual.get(k) for k in element.editable_fields(before.origin)})
+        allowed = element.editable_fields(before.origin, before.root.inputs)
+        validate_change(before, {k: before.actual.get(k) for k in allowed})
     page = element.form(before)
     answer = ask('form', Prompt((page,), True, before.files[before.origin].name))
     if answer is None:

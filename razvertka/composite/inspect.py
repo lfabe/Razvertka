@@ -176,7 +176,7 @@ def capture(backend, element) -> KitSnapshot:
 def validate_change(before: KitSnapshot, inputs: dict) -> Layout:
     """The command passes raw form data here before starting any transaction."""
     element = before._element
-    allowed = element.editable_fields(before.origin)
+    allowed = element.editable_fields(before.origin, before.root.inputs)
     require(type(inputs) is dict, 'Ожидались параметры комплекта.', 'INVALID_INPUT')
     if before.origin == 'root':
         require(set(inputs) == set(allowed), 'Явно укажите все общие размеры.', 'INVALID_INPUT')
@@ -195,7 +195,12 @@ def validate_change(before: KitSnapshot, inputs: dict) -> Layout:
                 for k, v in before.actual.items() if k not in allowed),
             'В звене можно изменить только его шов.', 'FORBIDDEN')
     own = {k: values[k] for k in allowed}
-    return element.plan_change({**before.actual, **own}, before.measurements)
+    layout = element.plan_change({**before.actual, **own}, before.measurements)
+    require(not before.moved(layout), 'Сначала согласуйте положения звеньев в сборке.', 'SYNC_REQUIRED')
+    # Seam-only edits cannot reposition a neighbour, even by an inverse
+    # calculation's last digit. Retain the measured transforms exactly.
+    return replace(layout, members=tuple(replace(m, pose=before.placements[m.role].pose)
+                                         for m in layout.members))
 
 
 def assert_fresh(before: KitSnapshot, current: KitSnapshot, *, reopened=False) -> None:

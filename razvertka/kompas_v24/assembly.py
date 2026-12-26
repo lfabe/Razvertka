@@ -8,7 +8,8 @@ from razvertka.catalog import application_catalog
 from razvertka.composite.files import check_files, inspect_path
 from razvertka.composite.joints import TOL, classify, seam_steps
 from razvertka.composite.model import KitError, Layout, Occurrence, Pose
-from razvertka.composite.records import Link, Root, dump, match
+from razvertka.composite.records import Link, Root, dump, element_for, match
+from razvertka.composite.round_members import span
 from .kit_session import Handle
 from .kit_storage import read_envelope
 from .session import ASSEMBLY
@@ -139,8 +140,9 @@ def selected_part(h, link):
 
 
 def _positions(layout, actual):
+    length = span(layout)
     for m in layout.members:
-        error = _pose_error(actual[m.role].pose, m.pose, layout.inputs['L3'])
+        error = _pose_error(actual[m.role].pose, m.pose, length)
         _require(error <= TOL, f'Ошибка положения звена {error:.6f} мм.', m.role)
 
 
@@ -228,9 +230,8 @@ def _ends(layout, member, pose, p):
         ends[side] = (i, j.center, j.normal, direction)
     if len(ends) == 1:
         _require(-1 in ends, 'Положение свободного торца.', member.role)
-        left = ends[-1][3] == 1
-        center = (0., 0., 0.) if left else (layout.inputs['L3'], layout.inputs['H'], 0.)
-        axis = (-1., 0., 0.) if left else (1., 0., 0.)
+        center = member.pose.point((0., 0., p.stock))
+        axis = member.pose.z
         _require(math.dist(pose.point((0., 0., p.stock)), center) <= TOL,
                  'Положение свободного торца.', member.role)
         ends[1] = (None, center, axis, 1)
@@ -354,7 +355,7 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
         part = view.find(links[m.role], Path(actual[m.role].file))
         sections[m.role] = _section(view.api, part, m, layout, actual[m.role].pose)
     warnings = []
-    labels = {'left': 'левое', 'middle': 'среднее', 'right': 'правое'}
+    labels = element_for(root.key, root.algorithm).suffixes(layout.inputs)
     for i, joint in enumerate(layout.joints):
         a, b = joint.first, joint.second
         first, r1 = sections[a]
@@ -372,7 +373,7 @@ def verify_joints(h: Handle, layout: Layout) -> tuple[str, ...]:
         for inner, side in ((False, 'снаружи'), (True, 'изнутри')):
             for step in seam_steps(layout, joint, inner=inner):
                 if classify(step.height, False, error) == 'STEP':
-                    warnings.append(f'Стык {i+1}, {labels.get(step.role, step.role)} звено. '
+                    warnings.append(f'Стык {i+1}, {labels[step.role]}. '
                                     f'Неперекрытый выступ {side} до {step.height:.4f} мм, '
                                     f'{step.start:.3f}°–{step.end:.3f}° от касательной в XY к +Z.')
     _require(read_envelope(h.document) == stored and view.read(root, path) == actual,

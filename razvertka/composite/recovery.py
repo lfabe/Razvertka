@@ -5,7 +5,7 @@ from .files import inspect_path, lock, require
 from .inspect import _read
 from .journal import Journal, has_marker, journal_path, pending
 from .model import Outcome
-from .records import load, match
+from .records import element_for, load, match
 
 
 def unresolved(journal, failure):
@@ -132,15 +132,17 @@ def _ask(journal, confirm, reason):
 
 def _completed(backend, journal, check, confirm):
     # Lazy imports keep the catalogue independent of recovery on startup.
-    from razvertka.elements.transition_02.adapter import Duck
     from .edit import _affected, _foreign
 
     files = journal.files
     data = journal.snapshot
     origin = data['origin']
-    element = Duck()
     if journal.mode == 'create':
+        element = element_for(data['key'], data['algorithm'])
         journal.verify_created()
+    else:
+        original = load(data['root'])
+        element = element_for(original.key, original.algorithm)
     backend.open_result(files, origin)
     after = _read(backend, element, origin, files[origin], journal=journal)
     check('root', after.root)

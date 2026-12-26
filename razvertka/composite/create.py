@@ -50,7 +50,7 @@ def create(backend, element, inputs: dict, parent: Path, name: str) -> Root:
         raise KitError('CANCELLED', 'Создание отменено.')
     require(isinstance(parent, Path), 'Выберите родительскую папку.')
     layout = element.prepare(inputs)
-    files = file_set(parent, name, element.suffixes())
+    files = file_set(parent, name, element.suffixes(layout.inputs))
     roles = [m.role for m in layout.members]
     require(layout.key == element.key and roles and len(roles) == len(files)-1
             and set(roles) == files.keys()-{'root'}, 'Неверный состав комплекта.', 'INVALID_INPUT')
