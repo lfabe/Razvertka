@@ -162,9 +162,10 @@ def _cycles(app, path, member, measured):
         child = read_envelope(doc)
         roles = storage.resolve_roles(doc, child.record)
         p = application_catalog().get(member.key).unpack(child.record).geometry
-        if member.role=='middle':
+        require(member.key in ('cylinder.02', 'cylinder.03'), 'Ожидался круглый патрубок со срезом')
+        if member.key=='cylinder.03':
             p = replace(p, shift=measured.shift)
-        model = double if member.role=='middle' else single
+        model = double if member.key=='cylinder.03' else single
         require(child.role==member.role and not unfold.Unfold, 'Неверное начальное состояние')
         model.check_folded(api, top, roles, p)
         results = []

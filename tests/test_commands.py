@@ -17,6 +17,22 @@ from tests.test_record import sample
 
 
 class WindowLifetimeTests(unittest.TestCase):
+    def test_layout_cancels_delayed_callbacks_before_disposing_tk(self):
+        from razvertka.ui.window import Window
+        window = Window.__new__(Window)
+        window.root = root = Mock()
+        window.body, window.controls = Mock(winfo_children=lambda: ()), None
+        root.winfo_reqwidth.return_value = root.winfo_reqheight.return_value = 300
+        root.winfo_screenwidth.return_value = root.winfo_screenheight.return_value = 900
+        root.after.side_effect = ['first', 'second']
+        window.layout()
+        window.layout()
+        root.after_cancel.assert_called_once_with('first')
+        window.clear()
+        root.after_cancel.assert_called_with('second')
+        window.clear()
+        self.assertEqual(root.after_cancel.call_count, 2)
+
     def test_enter_on_cancel_never_submits(self):
         from razvertka.ui.window import Window
 

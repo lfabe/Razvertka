@@ -8,7 +8,62 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from razvertka.commands import execute
 
 
+def _long_message(text, rows=18):
+    return sum(max(1, (len(line)+79)//80) for line in text.splitlines()) > rows
+
+
+def _details(parent, text, *, rows=16, fg="#1a3449", bg="white"):
+    """Keep the action buttons reachable, even for a hundred linked documents."""
+    frame = ttk.Frame(parent)
+    view = tk.Text(frame, width=80, height=rows, wrap="word", relief="flat",
+                   bg=bg, fg=fg, padx=8, pady=6, font=("Segoe UI", 10))
+    scroll = ttk.Scrollbar(frame, orient="vertical", command=view.yview)
+    view.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right", fill="y")
+    view.pack(side="left", fill="both", expand=True)
+    view.insert("1.0", text)
+    view.configure(state="disabled")
+    return frame
+
+
+def _long_question(root, title, text):
+    win = tk.Toplevel(root)
+    win.withdraw()
+    win.transient(root)
+    win.title(title)
+    body = ttk.Frame(win, padding=16)
+    body.pack(fill="both", expand=True)
+    _details(body, text, rows=18).pack(fill="both", expand=True)
+    buttons = ttk.Frame(body)
+    buttons.pack(fill="x", pady=(12, 0))
+    accepted = False
+
+    def accept():
+        nonlocal accepted
+        accepted = True
+        win.destroy()
+
+    confirm = ttk.Button(buttons, text="Подтвердить", command=accept)
+    confirm.pack(side="right")
+    cancel = ttk.Button(buttons, text="Отмена", command=win.destroy)
+    cancel.pack(side="right", padx=10)
+    win.bind("<Escape>", lambda _: win.destroy())
+    win.bind("<Return>", lambda event: accept() if event.widget is confirm else win.destroy())
+    win.update_idletasks()
+    w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+    win.minsize(w, h)
+    win.geometry(f"+{max(0, (win.winfo_screenwidth()-w)//2)}+{max(0, (win.winfo_screenheight()-h)//2)}")
+    win.deiconify()
+    win.grab_set()
+    cancel.focus_set()
+    root.wait_window(win)
+    return accepted
+
+
 class Window:
+    _topmost_timer = None
+    _close_timer = None
+
     def __init__(self, root, mode):
         self.root = root
         self.controls = None
@@ -36,6 +91,7 @@ class Window:
         self.busy("Чтение модели…" if mode == "edit" else "Подключение к КОМПАСу…")
 
     def clear(self):
+        self.cancel_timers()
         self.release_controls()
         for child in self.body.winfo_children():
             child.destroy()
@@ -45,7 +101,15 @@ class Window:
             self.controls.dispose()
             self.controls = None
 
+    def cancel_timers(self):
+        # A later Tk interpreter on this thread can receive an old Tcl event.
+        for token in (self._topmost_timer, self._close_timer):
+            if token is not None:
+                self.root.after_cancel(token)
+        self._topmost_timer = self._close_timer = None
+
     def layout(self):
+        self.cancel_timers()
         root = self.root
         root.minsize(1, 1)
         root.geometry("")
@@ -58,7 +122,7 @@ class Window:
         root.deiconify()
         root.lift()
         root.attributes("-topmost", True)
-        root.after(350, lambda: root.attributes("-topmost", False))
+        self._topmost_timer = root.after(350, lambda: root.attributes("-topmost", False))
 
     def busy(self, text):
         self.clear()
@@ -90,6 +154,7 @@ class Window:
         self.panel.pack(fill="both", expand=True)
         self.notice = tk.Label(self.body, justify="left", anchor="w", wraplength=580,
                                bg="#fff3d8", fg="#744608", padx=10, pady=8)
+        self.details = None
         self.status = tk.Label(self.body, justify="left", anchor="w", bg="white", wraplength=580)
         self.status.pack(fill="x", pady=(12, 8))
         ttk.Separator(self.body).pack(fill="x", pady=(4, 12))
@@ -121,7 +186,13 @@ class Window:
             self.build.configure(text="Перестроить" if self.prompt.edit else "Построить", width=15, padx=0)
         self.controls = self.page.mount(self.panel, self.refresh)
         self.notice.pack_forget()
-        if self.page.notice:
+        if self.details is not None:
+            self.details.destroy()
+            self.details = None
+        if _long_message(self.page.notice or "", 4):
+            self.details = _details(self.body, self.page.notice, rows=3, fg="#744608", bg="#fff3d8")
+            self.details.pack(before=self.status, fill="x", pady=(10, 0))
+        elif self.page.notice:
             self.notice.configure(text=self.page.notice)
             self.notice.pack(before=self.status, fill="x", pady=(10, 0))
         if getattr(self.page, "native_flat", True):
@@ -182,12 +253,15 @@ class Window:
         if result.message:
             self.clear()
             color = "#922d20" if result.warning else "#135e4a"
-            tk.Label(self.body, text=result.message, fg=color, bg="white", justify="left",
-                     wraplength=520, font=("Segoe UI", 11)).pack(anchor="w")
+            if _long_message(result.message, 12):
+                _details(self.body, result.message, fg=color).pack(fill="both", expand=True)
+            else:
+                tk.Label(self.body, text=result.message, fg=color, bg="white", justify="left",
+                         wraplength=520, font=("Segoe UI", 11)).pack(anchor="w")
             ttk.Button(self.body, text="Закрыть", command=self.root.quit).pack(anchor="e", pady=(14, 0))
             self.layout()
             if not result.warning:
-                self.root.after(3200, self.root.quit)
+                self._close_timer = self.root.after(3200, self.root.quit)
         else:
             self.root.quit()
 
@@ -211,6 +285,8 @@ def _question(root, kind, payload):
     titles = {"repair": "Восстановление связи", "select": "Выбор в дереве КОМПАСа",
               "reload": "Обновление размеров", "confirm": "Сохранение комплекта",
               "recovery": "Восстановление комплекта"}
+    if _long_message(payload):
+        return _long_question(root, titles[kind], payload)
     return messagebox.askokcancel(titles[kind], payload, parent=root, default="cancel")
 
 
