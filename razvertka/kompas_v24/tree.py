@@ -33,7 +33,7 @@ class GuardError(RuntimeError):
 
 
 ROLE_NAMES = dict(profile="профиль обечайки", shell="обечайка", unbend="разгибание",
-                  upperPlane="плоскость малого торца", upperProfile="профиль малого торца",
+                  upperPlane="плоскость верхнего торца", upperProfile="профиль верхнего торца",
                   slopeSketch="эскиз косого среза", slopeCut="косой срез",
                   ridgeSketch="эскиз левого и правого срезов", ridgeCut="левый и правый срезы",
                   lowerPlane="плоскость нижнего среза", lowerSketch="эскиз нижнего среза",

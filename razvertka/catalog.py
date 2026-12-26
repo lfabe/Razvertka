@@ -116,6 +116,7 @@ def application_catalog() -> Catalog:
     from razvertka.elements.shaped_rect.adapter import RectangularPipe
     from razvertka.elements.shaped_polygon.adapter import PolygonPipe
     from razvertka.elements.shaped_flatoval.adapter import FlatOvalPipe
+    from razvertka.elements.tee_01.adapter import Tee1
     from razvertka.elements.transition_01.adapter import Transition1
     from razvertka.elements.transition_02.adapter import Duck
     from razvertka.elements.transition_round_rect.adapter import Transition2
@@ -141,6 +142,7 @@ def application_catalog() -> Catalog:
     catalog.register_composite(PolygonElbow())
     catalog.register(Transition1())
     catalog.register(Transition2())
+    catalog.register_composite(Tee1())
     return catalog
 
 

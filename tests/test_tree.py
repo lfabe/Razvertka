@@ -91,6 +91,10 @@ class Cone:
 
 
 class TreeTests(unittest.TestCase):
+    def test_upper_profile_repair_does_not_assume_which_end_is_smaller(self):
+        for key,kind in (('upperPlane','плоскость'),('upperProfile','профиль')):
+            self.assertIn(f'{kind} верхнего торца',str(tree.MissingRole(key)))
+
     def section_sample(self, key, bends):
         from dataclasses import replace
         api = Cone()
