@@ -47,13 +47,14 @@ def check_runtime(dlls, modules):
         ("elements.cone_06", "adapter form geometry reader"),
         ("elements.transition_02", "adapter form geometry reader"),
         ("elements.elbow_01", "adapter form geometry reader"),
+        ("elements.elbow_02", "adapter form"),
         ("elements.shaped_rect", "adapter form geometry reader"),
         ("elements.shaped_polygon", "adapter form geometry reader"),
         ("elements.shaped_flatoval", "adapter form geometry reader"),
         ("elements", "shaped section section_model straight_section section_reader section_form"),
         ("ui", "section"),
         ("kompas_v24", "session assembly kit_backend kit_session kit_storage section"),
-        ("composite", "commands create edit files inspect joints journal model records recovery repair round_members"),
+        ("composite", "commands create edit files inspect joints journal model records recovery repair round_members section_elbow"),
     ):
         required_modules.update(f"razvertka.{package}.{name}" for name in names.split())
     if any(name.split(".", 1)[0] == "probes" for name in modules):
